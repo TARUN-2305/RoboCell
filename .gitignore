@@ -1,0 +1,13 @@
+/robocell_ue_codex_pack.zip
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.suo
+*.VC.db
+Build/
+Dist/
+.idea/
+.vscode/
