@@ -1,10 +1,10 @@
 # Progress
 
 ## Current phase
-Phase 1 in progress on phase/01-skeleton. Last passed gate: gate-00 (d9c692a).
+Phase 2 ready. Last passed gate: gate-01.
 
 ## Toolchain
-Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS/MSVC and Windows SDK absent in discovery. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
+Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
 
 ## Done and gate evidence
 | Gate | Date | Evidence | Result |
@@ -26,3 +26,6 @@ Created the UE descriptor, editor/game targets, three module rules and entry poi
 Running Tools/build.ps1 reached UnrealBuildTool using bundled .NET 10. UBT exited 6 before C++ compilation: "Platform Win64 is not a valid platform to build. SDK validation failed: Sdk: not found. Required version 10.0.19041.0." See the host log at %LOCALAPPDATA%/UnrealBuildTool/Log.txt. No Phase 1 commit or tag until the build and gate pass. MSYS2 cannot provide Unreal's Win64 SDK. Continue with Tools/ci_local.ps1 after toolchain installation.
 ## Phase 1 toolchain recovery
 Installed VS 2022 Build Tools 17.14.45, Windows SDK 10.0.22621.0 and .NET Framework 4.8.1 Developer Pack. UBT selected compiler 14.44.35230. The previous SDK and SwarmInterface blockers are resolved. Tools/ci_local.ps1 exited 0. All 19 build actions succeeded, the commandlet emitted ROBOCELL_TEST_CELL_OPEN and RoboCell.Core.ModuleLoaded passed (Saved/Automation/6b888e4c-e6a0-421e-ad0e-dcc7ee04e7dc/index.json).
+
+## Gate 01 · passed · 2026-11-22
+Fresh local clone in Saved/gate01-clone. Tools/ci_local.ps1 exited 0. UBT built and linked all three modules. Saved/Logs/CellSmoke.log contains ROBOCELL_TEST_CELL_OPEN. Saved/Automation/360ef7c6-8952-4dbd-b155-5b4215deaab2/index.json in the clone records one passing test, RoboCell.Core.ModuleLoaded. Win64 SDK validation reported VALID. Next: port Classic logic, compare golden fixtures, and run the 28 original checks in Unreal.
