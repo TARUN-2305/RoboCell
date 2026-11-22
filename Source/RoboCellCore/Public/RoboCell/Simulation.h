@@ -24,4 +24,6 @@ ROBOCELLCORE_API IKResult commandIK(App& a, const Vec3& target, bool quiet = fal
 ROBOCELLCORE_API void resetWorld(App& a);
 ROBOCELLCORE_API void updateSimulation(App& a, float dt);
 
+ROBOCELLCORE_API void toggleManualGripper(App& state);
+
 } // namespace RoboCell

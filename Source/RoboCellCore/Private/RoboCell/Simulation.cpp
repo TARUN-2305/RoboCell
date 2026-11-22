@@ -195,4 +195,48 @@ void updateSimulation(App& a, float dt) {
     }
 }
 
+void toggleManualGripper(App& g) {
+    bool closing = g.arm.theta[J_GRIPPER] > 0.5f;
+    float goal[J_COUNT];
+    for (int i = 0; i < J_COUNT; ++i) goal[i] = g.arm.theta[i];
+    goal[J_GRIPPER] = closing ? 0.15f : 1.0f;
+    for (int i = 0; i < J_COUNT; ++i) g.arm.theta[i] = goal[i];   // instant in manual mode
+
+    if (closing && g.arm.heldPart < 0) {
+        int best = -1;
+        float bestD = 0.3f;
+        for (size_t i = 0; i < g.parts.size(); ++i) {
+            if (g.parts[i].state == PART_HELD || g.parts[i].state == PART_FALLING) continue;
+            float d = (partGraspPoint(g.parts[i]) - g.pose.tip).length();
+            if (d < bestD) { bestD = d; best = (int)i; }
+        }
+        if (best >= 0) {
+            Part& p = g.parts[best];
+            if (p.state == PART_BIN) {
+                for (Bin& b : g.bins) if ((Vec3(b.pos.x, 0, b.pos.z) - Vec3(p.pos.x, 0, p.pos.z)).length() < 0.6f && b.count > 0) b.count--;
+            }
+            p.state = PART_HELD;
+            p.holdOffset = p.pos - g.pose.tip;
+            g.arm.heldPart = best;
+            g.showMessage("Part grasped", 1.5f);
+        }
+    } else if (!closing && g.arm.heldPart >= 0) {
+        Part& p = g.parts[g.arm.heldPart];
+        p.state = PART_FALLING;
+        p.vy = 0;
+        p.landY = (std::fabs(p.pos.x) <= TABLE_HALF && std::fabs(p.pos.z) <= TABLE_HALF) ? 0.0f : FLOOR_Y;
+        for (Bin& b : g.bins) {
+            if (std::fabs(p.pos.x - b.pos.x) < 0.42f && std::fabs(p.pos.z - b.pos.z) < 0.42f) {
+                p.landY = b.pos.y + 0.02f + (b.count / 4) * PART_SIZE;
+                b.count++;
+                g.showMessage(b.colorIndex == p.colorIndex ? "Dropped in the correct bin" : "Dropped in the WRONG bin", 2.0f);
+                break;
+            }
+        }
+        g.arm.heldPart = -1;
+    }
+    g.pose = computeFK(g.arm);
+}
+
+
 } // namespace RoboCell

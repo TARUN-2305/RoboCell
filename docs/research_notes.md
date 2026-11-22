@@ -18,3 +18,7 @@ Engine/Build/Build.version identifies 5.8.4, changelist 58902052. Paths below ar
 | Win64 SDK | Config/Windows/Windows_SDK.json | Preferred SDK 10.0.22621.0. VS 2022 17.14 MSVC 14.44.35211+ in family 14.44 avoids the explicit banned range |
 
 Build.bat and RunUAT.bat exist. GenerateProjectFiles.bat is absent from Engine/Build/BatchFiles in this installed distribution. Direct target builds can use Build.bat. MinGW builds the original reference independently.
+
+## Phase 3 verification
+
+WorldSubsystem.h exposes UTickableWorldSubsystem. EnhancedInputComponent.h and InputMappingContext.h support action binding with a payload and MapKey. UnrealClient.h provides the filename overload of RequestScreenshot and the completion delegate. AutomationEditorCommon.cpp defines the Play-In-Editor start and end latent commands.

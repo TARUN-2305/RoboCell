@@ -3,3 +3,6 @@
 | Asset | Origin | Attribution | Use |
 |---|---|---|---|
 | /Game/RoboCell/Maps/L_TestCell | Generated locally with Unreal LevelEditorSubsystem by Tools/create_cell.py | RoboCell project | Empty automation test level |
+
+| /Engine/BasicShapes/{Cube,Cylinder,Sphere,BasicShapeMaterial} | Installed Epic Games UE 5.8.4 Engine Content | Epic Games, Unreal Engine licence | Procedural workcell, materials and arm |
+| Runtime Sierpinski geometry | Tetrahedra generated in RoboCellArm.cpp, cached per depth | RoboCell project, based on the pinned Classic geometry | Nine coloured parts |

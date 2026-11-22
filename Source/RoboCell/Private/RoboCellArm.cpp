@@ -1,0 +1,190 @@
+#include "RoboCellArm.h"
+#include "RoboCellSimSubsystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/SphereComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+
+namespace {
+const FColor Graphite(44,56,62), Steel(102,122,128), Amber(246,149,36), Ivory(195,203,195);
+const FColor Palette[]={FColor(231,72,61),FColor(48,181,111),FColor(66,134,237)};
+const auto Cube=TEXT("Cube"),Cylinder=TEXT("Cylinder"),Sphere=TEXT("Sphere");
+struct FGasket {
+    TArray<FVector> Vertices,Normals;
+    TArray<int32> Indices;
+    void Face(FVector A,FVector B,FVector C,FVector Centre) {
+        FVector N=FVector::CrossProduct(B-A,C-A).GetSafeNormal();
+        if (FVector::DotProduct(N,A-Centre)<0) { Swap(B,C); N=-N; }
+        int Base=Vertices.Num();
+        Vertices.Append({A,B,C});
+        Normals.Append({N,N,N});
+        Indices.Append({Base,Base+2,Base+1});
+    }
+    void Divide(FVector A,FVector B,FVector C,FVector D,int Depth) {
+        if (!Depth) {
+            FVector Centre=(A+B+C+D)*.25;
+            Face(A,B,C,Centre); Face(A,C,D,Centre); Face(A,D,B,Centre); Face(B,D,C,Centre);
+            return;
+        }
+        FVector AB=(A+B)*.5,AC=(A+C)*.5,AD=(A+D)*.5,BC=(B+C)*.5,BD=(B+D)*.5,CD=(C+D)*.5;
+        Divide(A,AB,AC,AD,Depth-1); Divide(AB,B,BC,BD,Depth-1);
+        Divide(AC,BC,C,CD,Depth-1); Divide(AD,BD,CD,D,Depth-1);
+    }
+};
+const FGasket& Gasket(int Depth) {
+    static TMap<int,FGasket> Cache;
+    Depth=FMath::Clamp(Depth,0,4);
+    if (auto* Found=Cache.Find(Depth)) return *Found;
+    auto& Mesh=Cache.Add(Depth);
+    float Edge=RoboCell::PART_SIZE/FMath::Sqrt(2.f/3),Radius=Edge/FMath::Sqrt(3.f);
+    Mesh.Divide(CellPosition({Radius,0,0}),CellPosition({-Radius/2,0,Edge/2}),
+        CellPosition({-Radius/2,0,-Edge/2}),CellPosition({0,RoboCell::PART_SIZE,0}),Depth);
+    return Mesh;
+}
+void Beam(UStaticMeshComponent* C,FVector A,FVector B,double Width,double Height) {
+    FVector D=B-A;
+    C->SetWorldLocationAndRotation((A+B)*.5,D.Rotation());
+    C->SetWorldScale3D(FVector(D.Size(),Width,Height)/100);
+}
+}
+
+ARoboCellFixture::ARoboCellFixture() {
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
+}
+UMaterialInstanceDynamic* ARoboCellFixture::Paint(FColor Color) {
+    if (auto* Found=Materials.Find(Color)) return *Found;
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    auto* Mat=UMaterialInstanceDynamic::Create(Base,this);
+    Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor(Color));
+    Materials.Add(Color,Mat);
+    return Mat;
+}
+UStaticMeshComponent* ARoboCellFixture::Shape(const TCHAR* Mesh,FVector Pos,FVector Size,FColor Color) {
+    FString Path=FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"),Mesh,Mesh);
+    auto* C=NewObject<UStaticMeshComponent>(this);
+    AddInstanceComponent(C);
+    C->SetupAttachment(GetRootComponent());
+    C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,*Path));
+    C->SetMaterial(0,Paint(Color));
+    C->SetRelativeLocation(Pos);
+    C->SetRelativeScale3D(Size/100);
+    C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    C->RegisterComponent();
+    return C;
+}
+void ARoboCellBin::Build(int Index) {
+    const auto& Bin=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().bins[Index];
+    SetActorLocation(CellPosition(Bin.pos));
+    BinIndex=Index;
+    Interior=NewObject<UBoxComponent>(this);
+    AddInstanceComponent(Interior);
+    Interior->SetupAttachment(GetRootComponent());
+    Interior->SetBoxExtent(FVector(20,20,11));
+    Interior->SetRelativeLocation(FVector(0,0,11));
+    Interior->SetCollisionProfileName(TEXT("Trigger"));
+    Interior->RegisterComponent();
+    const FColor Accent=Palette[Bin.colorIndex];
+    Shape(Cube,{0,0,1},{42,42,2},Graphite);
+    for (int Side:{-1,1}) {
+        Shape(Cube,{Side*20.,0,10},{2,42,20},Accent);
+        Shape(Cube,{0,Side*20.,10},{38,2,20},Accent);
+        Shape(Cube,{0,Side*21.,11},{15,1,5},Ivory);
+    }
+}
+int ARoboCellBin::MatchingPartsInside() const {
+    const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    TArray<AActor*> Overlaps;
+    Interior->GetOverlappingActors(Overlaps,ARoboCellPart::StaticClass());
+    int Count=0;
+    for (auto* A:Overlaps) {
+        int I=CastChecked<ARoboCellPart>(A)->Index;
+        if (S.parts[I].colorIndex==S.bins[BinIndex].colorIndex) ++Count;
+    }
+    return Count;
+}
+void ARoboCellPart::Build(int PartIndex) {
+    Index=PartIndex;
+    auto& State=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    SetActorLocation(CellPosition(State.parts[Index].pos));
+    auto* Centre=NewObject<USphereComponent>(this);
+    AddInstanceComponent(Centre);
+    Centre->SetupAttachment(GetRootComponent());
+    Centre->SetSphereRadius(2);
+    Centre->SetRelativeLocation(FVector(0,0,8));
+    Centre->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Centre->SetCollisionObjectType(ECC_WorldDynamic);
+    Centre->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Centre->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Overlap);
+    Centre->RegisterComponent();
+    const auto& Data=Gasket(State.set.sierpinskiDepth);
+    auto* M=NewObject<UProceduralMeshComponent>(this);
+    AddInstanceComponent(M);
+    M->SetupAttachment(GetRootComponent());
+    M->RegisterComponent();
+    M->CreateMeshSection_LinearColor(0,Data.Vertices,Data.Indices,Data.Normals,{},{},{},true);
+    M->SetMaterial(0,Paint(Palette[State.parts[Index].colorIndex]));
+}
+ARoboCellArm::ARoboCellArm() {
+    PrimaryActorTick.bCanEverTick=true;
+}
+void ARoboCellArm::BeginPlay() {
+    Super::BeginPlay();
+    auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    auto* Bench=GetWorld()->SpawnActor<ARoboCellFixture>();
+    const float Half=CellPosition({RoboCell::TABLE_HALF,0,0}).Y;
+    const float Floor=CellPosition({0,RoboCell::FLOOR_Y,0}).Z;
+    Bench->Shape(Cube,{0,0,Floor-5},{5000,5000,10},FColor(76,93,99));
+    Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},FColor(139,157,159));
+    for (int X:{-1,1}) for (int Y:{-1,1})
+        Bench->Shape(Cube,{X*(Half-12),Y*(Half-12),Floor*.5},{14,14,-Floor},Graphite);
+    for (int Sign:{-1,1}) {
+        Bench->Shape(Cube,{Sign*(Half-4),0,.2},{3,Half*2-8,.4},Amber);
+        Bench->Shape(Cube,{0,Sign*(Half-4),.2},{Half*2-8,3,.4},Amber);
+        Bench->Shape(Cube,{Sign*(Half-8),0,-14},{8,Half*2-16,18},Graphite);
+        Bench->Shape(Cube,{0,Sign*(Half-8),-14},{Half*2-16,8,18},Graphite);
+    }
+    for (auto& O:S.obstacles) {
+        auto Size=CellPosition(O.h).GetAbs()*2;
+        Bench->Shape(Cube,CellPosition(O.c),Size,Steel);
+        Bench->Shape(Cube,CellPosition(O.c)+FVector(0,0,Size.Z*.38),FVector(Size.X+1,Size.Y+1,3),Amber);
+    }
+    Shape(Cylinder,{0,0,4},{53,53,8},Graphite);
+    Shape(Cylinder,{0,0,17},{39,39,21},Amber);
+    Shape(Cylinder,{0,0,27},{34,34,5},Graphite);
+    for (int I=0;I<3;++I) {
+        Links.Add(Shape(Cube,{},{1,1,1},Amber));
+        Joints.Add(Shape(Sphere,{},{20.-I*3,20.-I*3,20.-I*3},Graphite));
+    }
+    PalmBar=Shape(Cube,{},{1,1,1},Steel);
+    for (int I=0;I<2;++I) Fingers.Add(Shape(Cube,{},{1,1,1},Steel));
+    for(int I=0;I<int(S.bins.size());++I) GetWorld()->SpawnActor<ARoboCellBin>()->Build(I);
+    for(int I=0;I<int(S.parts.size());++I) {
+        auto* P=GetWorld()->SpawnActor<ARoboCellPart>(); P->Build(I); Parts.Add(P);
+    }
+    Refresh();
+}
+void ARoboCellArm::Tick(float Dt) { Super::Tick(Dt); Refresh(); }
+void ARoboCellArm::Refresh() {
+    const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    const auto& P=S.pose;
+    FVector Tip=CellPosition(P.tip);
+    FVector Axis=CellPosition(P.frame[4].column(0)).GetSafeNormal();
+    FVector Side=CellPosition(P.frame[4].column(2)).GetSafeNormal();
+    FVector Palm=Tip-12.5*Axis;
+    FVector Points[]={CellPosition(P.shoulder),CellPosition(P.elbow),CellPosition(P.wrist),Palm};
+    for(int I=0;I<3;++I) {
+        Beam(Links[I],Points[I],Points[I+1],14-I*2,17-I*3);
+        Links[I]->SetMaterial(0,Paint(S.arm.linkHit[I]?FColor::Red:(I==2?Steel:Amber)));
+        Joints[I]->SetWorldLocation(Points[I]);
+    }
+    Beam(PalmBar,Palm-Side*10,Palm+Side*10,4,5);
+    for(int I=0;I<2;++I) {
+        FVector Offset=Side*((I?1:-1)*(2.5+6.5*S.arm.theta[RoboCell::J_GRIPPER]));
+        Beam(Fingers[I],Palm+Offset,Tip+Offset,2,4);
+        Fingers[I]->SetMaterial(0,Paint(S.arm.linkHit[2]?FColor::Red:Graphite));
+    }
+    for(int I=0;I<Parts.Num();++I) Parts[I]->SetActorLocation(CellPosition(S.parts[I].pos));
+}

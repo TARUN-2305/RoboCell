@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 3 ready. Last passed gate: gate-02.
+Phase 4 in progress. Last passed gate: gate-03.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -30,3 +30,8 @@ Installed VS 2022 Build Tools 17.14.45, Windows SDK 10.0.22621.0 and .NET Framew
 Fresh local clone in Saved/gate01-clone. Tools/ci_local.ps1 exited 0. UBT built and linked all three modules. Saved/Logs/CellSmoke.log contains ROBOCELL_TEST_CELL_OPEN. Saved/Automation/360ef7c6-8952-4dbd-b155-5b4215deaab2/index.json in the clone records one passing test, RoboCell.Core.ModuleLoaded. Win64 SDK validation reported VALID. Next: port Classic logic, compare golden fixtures, and run the 28 original checks in Unreal.
 ## Gate 02 · passed · 2026-11-22
 Tools/ci_local.ps1 exited 0. Report Saved/Automation/5a1c2a51-8f7e-4e40-8658-d4b44b431747/index.json records eight passing tests. Six Classic groups execute the original 28 predicates (PARITY.md), one checks module loading, and RoboCell.Parity.ClassicFixtures compares all reference datasets and the GL-to-Unreal frame mapping. Editor-target build and L_TestCell smoke passed. Runtime arm actors, input, camera images and gameplay smoke belong to later gates.
+## Phase 3 in progress
+The first playable workcell build passed its world test: manual=1, ik=1, unreachable=1, grip=1, sorted=9, views=9, bins=3, collisions=0. Existing eight automation tests passed (Saved/Automation/86cf15c7-42ba-483d-b550-2f2086ab0ef2/index.json). Three GPU captures were inspected. See docs/reviews/GATE-03.md. The next run adds PIE coverage and checks for three physically overlapping matching parts in every bin.
+
+## Gate 03 · passed · 2026-11-22
+Tools/ci_local.ps1 succeeded. Nine tests passed including RoboCell.Sim.WorkcellPIE. Report Saved/Automation/2b57e695-9d65-4f57-95fd-7c916efe64d3/index.json. CellWorldCheck.log recorded manual=1 ik=1 unreachable=1 grip=1 sorted=9 views=9 bins=3 collisions=0. Each bin reported three matching part actors overlapping its trigger. Three D3D11 screenshots captured and inspected after framing adjustments. See reviews/GATE-03.md. Next: operator safety, teach controls, and Lab demonstrations with parity checks.
