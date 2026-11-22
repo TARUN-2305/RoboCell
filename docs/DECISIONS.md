@@ -10,3 +10,4 @@ Format: `YYYY-MM-DD | Context | Options considered | Decision | Reason | Revisit
 | 2026-11-22 | Classic precision, joint limits and flexible IK | Pack assumptions or source | Keep float math, original limits, alternate elbow retries, DONE and all CLI flags | Original tests and implementation define parity | Enhanced mode only |
 | 2026-11-22 | Scale and graphics targets | 50 or 100 cm/unit, Low or High | 50 cm/unit, 1080p Low 30 fps on this iGPU, ≤8 shadowed lights on High | 220 cm reach, 450 cm table and integrated graphics | Profile measurements |
 | 2026-11-22 | Credits and licence | Infer names/consent or leave open | Record Tejasvi and team of two. Await second name and licence choice | One git author and unnamed team roles | Author confirmation |
+| 2026-11-22 | Win64 toolchain | VS IDE or standalone Build Tools | Install Build Tools and NetFx 4.8.1 Developer Pack | Epic UBT compiled all three modules with the standalone tools | Toolchain changes |
