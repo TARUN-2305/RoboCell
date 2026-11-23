@@ -7,6 +7,7 @@ namespace RoboCell {
 
 
 enum Joint { J_BASE = 0, J_SHOULDER, J_ELBOW, J_WRIST, J_GRIPPER, J_COUNT };
+enum class MotionProfile { Smoothstep, Trapezoidal, SCurve };
 enum ArmMode { MODE_MANUAL = 0, MODE_IK, MODE_AUTO, MODE_COUNT };
 
 // ArmState is the ONLY structure both team members write to.
@@ -20,6 +21,15 @@ struct ArmState {
     float goal[J_COUNT]  = {0};
     float t = 0, duration = 0;
     bool  moving = false;
+
+    MotionProfile profile=MotionProfile::Smoothstep;
+    bool boundedMotion=false;
+    bool autoElbow=false, warnNearLimits=false;
+    float warningDegrees=5;
+    float velocityLimit=180, accelerationLimit=900, speedOverride=1;
+    float peakVelocity=0, peakAcceleration=0;
+    bool useConfiguredLimits = false;
+    float lower[J_COUNT]{}, upper[J_COUNT]{};
 
     // Geometry (world units). L3 = wrist joint to fingertip centre.
     float baseH = 0.6f, L1 = 2.0f, L2 = 1.8f, L3 = 0.6f;
@@ -52,6 +62,7 @@ ROBOCELLCORE_API ArmPose computeFK(const ArmState& s, const float theta[J_COUNT]
 inline ArmPose computeFK(const ArmState& s) { return computeFK(s, s.theta); }
 
 ROBOCELLCORE_API bool withinLimits(const float theta[J_COUNT]);
+ROBOCELLCORE_API int limitingJoint(const ArmState& arm, const float angles[J_COUNT]);
 ROBOCELLCORE_API void clampToLimits(float theta[J_COUNT]);
 
 

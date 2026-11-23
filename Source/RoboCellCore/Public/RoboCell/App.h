@@ -60,6 +60,10 @@ struct App {
     ArmPose  pose;
     std::vector<Part> parts;
     std::vector<Bin>  bins;
+    bool sweptCollision=false, selfCollision=false, registryEnabled=false;
+    float sweepDegrees=1.f;
+    std::vector<AABB> registeredBoxes;
+    std::vector<Capsule> registeredCapsules;
     std::vector<AABB> obstacles;    // fixed pillars
     Operator op;
 

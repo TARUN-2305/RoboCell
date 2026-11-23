@@ -2,6 +2,7 @@
 #include "RoboCell/arm/Arm.h"
 #include <cmath>
 #include <algorithm>
+#include "RoboCell/arm/MotionProfile.h"
 
 namespace RoboCell {
 
@@ -39,6 +40,15 @@ bool withinLimits(const float th[J_COUNT]) {
     return true;
 }
 
+int limitingJoint(const ArmState& arm, const float angles[J_COUNT]) {
+    for (int i=0; i<J_COUNT; ++i) {
+        const float lower=arm.useConfiguredLimits ? arm.lower[i] : JOINT_MIN[i];
+        const float upper=arm.useConfiguredLimits ? arm.upper[i] : JOINT_MAX[i];
+        if (angles[i]<lower-1.e-3f || angles[i]>upper+1.e-3f) return i;
+    }
+    return -1;
+}
+
 void clampToLimits(float th[J_COUNT]) {
     for (int i = 0; i < J_COUNT; ++i) th[i] = clampf(th[i], JOINT_MIN[i], JOINT_MAX[i]);
 }
@@ -47,21 +57,28 @@ void armMoveTo(ArmState& s, const float goal[J_COUNT], float minDuration) {
     float maxDiff = 0;
     for (int i = 0; i < J_COUNT; ++i) {
         s.start[i] = s.theta[i];
-        s.goal[i] = goal[i];
-        float d = std::fabs(goal[i] - s.theta[i]);
+        s.goal[i] = s.useConfiguredLimits ? clampf(goal[i],s.lower[i],s.upper[i]) : goal[i];
+        float d = std::fabs(s.goal[i] - s.theta[i]);
         if (i == J_GRIPPER) d *= 60.0f;          // gripper 0..1 ~ 60 degrees of "work"
         maxDiff = std::max(maxDiff, d);
     }
     s.duration = std::max(minDuration, maxDiff / 90.0f * 0.9f);  // ~100 deg/s
+    if (s.boundedMotion) {
+        const auto plan=planProfile(s.profile,maxDiff,s.velocityLimit,s.accelerationLimit,minDuration);
+        s.duration=plan.duration;
+        s.peakVelocity=plan.peakVelocity;
+        s.peakAcceleration=plan.peakAcceleration;
+    }
     s.t = 0;
     s.moving = true;
 }
 
 bool armInterpolate(const ArmState& s, float dt, float out[J_COUNT], float& newT) {
     if (!s.moving) return false;
-    newT = std::min(s.duration, s.t + dt);
+    newT = std::min(s.duration, s.t + (s.boundedMotion ? dt*s.speedOverride : dt));
     float u = s.duration > 0 ? newT / s.duration : 1.0f;
     float k = u * u * (3.0f - 2.0f * u);          // smoothstep 3u^2 - 2u^3
+    if (s.boundedMotion) k=profilePosition(s.profile,u);
     for (int i = 0; i < J_COUNT; ++i) out[i] = s.start[i] + (s.goal[i] - s.start[i]) * k;
     return true;
 }

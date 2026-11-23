@@ -36,6 +36,7 @@ public:
     int CameraMode=0;
 private:
     void Press(FName Action);
+    bool UpdateSpeedSlider();
     void UpdateView();
     void Capture();
     void CheckWorld();

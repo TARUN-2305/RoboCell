@@ -1,5 +1,6 @@
 // Simulation.cpp
 #include "RoboCell/Simulation.h"
+#include "RoboCell/arm/PoseDiagnostics.h"
 #include <cmath>
 #include <cstdio>
 
@@ -34,7 +35,17 @@ bool armPoseCollides(const App& a, const float th[J_COUNT], bool hits[3], std::s
         any = true;
     };
 
+    if (a.selfCollision && capsulesIntersect(caps[0],caps[2])) {
+        report(0,"the wrist/gripper");
+        report(2,"the upper arm");
+    }
     for (int l = 0; l < 3; ++l) {
+        if (a.registryEnabled) {
+            for (const auto& box:a.registeredBoxes)
+                if (capsuleVsAABB(caps[l],box)) report(l,"a registered obstacle");
+            for (const auto& obstacle:a.registeredCapsules)
+                if (capsulesIntersect(caps[l],obstacle)) report(l,"a registered obstacle");
+        }
         for (size_t i = 0; i < a.obstacles.size(); ++i)
             if (capsuleVsAABB(caps[l], a.obstacles[i])) report(l, "an obstacle pillar");
         for (size_t i = 0; i < a.bins.size(); ++i)
@@ -52,10 +63,14 @@ bool armPoseCollides(const App& a, const float th[J_COUNT], bool hits[3], std::s
 bool tryApplyAngles(App& a, const float thIn[J_COUNT]) {
     float th[J_COUNT];
     for (int i = 0; i < J_COUNT; ++i) th[i] = thIn[i];
-    clampToLimits(th);
+    if (a.arm.useConfiguredLimits) {
+        const int joint=limitingJoint(a.arm,th);
+        if (joint>=0) a.showMessage(std::string(JOINT_NAMES[joint])+" limit");
+        for (int i=0;i<J_COUNT;++i) th[i]=clampf(th[i],a.arm.lower[i],a.arm.upper[i]);
+    } else clampToLimits(th);
     bool hits[3];
     std::string why;
-    if (armPoseCollides(a, th, hits, &why)) {
+    if (a.sweptCollision ? sweptPoseCollides(a,th,hits,why) : armPoseCollides(a,th,hits,&why)) {
         for (int i = 0; i < 3; ++i) a.arm.linkHit[i] = hits[i];
         if (!a.arm.colliding) { a.collisionCount++; a.showMessage(why); }
         a.arm.colliding = true;
@@ -72,12 +87,26 @@ bool tryApplyAngles(App& a, const float thIn[J_COUNT]) {
 IKResult commandIK(App& a, const Vec3& target, bool quiet) {
     float sol[J_COUNT];
     float approach = -90;
-    IKResult r = solveIKFlexible(a.arm, target, a.arm.elbowUp, sol, &approach);
+    int rejected=-1;
+    std::string collision;
+    IKResult r = a.arm.autoElbow ? chooseElbow(a,target,sol,approach,rejected,collision) :
+        solveIKFlexible(a.arm,target,a.arm.elbowUp,sol,&approach,&rejected);
     a.target = target;
     a.hasTarget = true;
     if (r != IK_OK) {
-        if (!quiet) a.showMessage(ikResultText(r));
+        if (!quiet && r==IK_COLLISION) a.showMessage(collision);
+        else if (!quiet && a.arm.useConfiguredLimits && r==IK_JOINT_LIMIT && rejected>=0)
+            a.showMessage(std::string(JOINT_NAMES[rejected])+" limit");
+        else if (!quiet) a.showMessage(ikResultText(r));
         return r;
+    }
+    if (a.arm.useConfiguredLimits) {
+        bool hits[3];
+        std::string why;
+        if (armPoseCollides(a,sol,hits,&why)) {
+            if (!quiet) a.showMessage(why);
+            return IK_COLLISION;
+        }
     }
     armMoveTo(a.arm, sol);
     if (!quiet) {
@@ -200,6 +229,7 @@ void toggleManualGripper(App& g) {
     float goal[J_COUNT];
     for (int i = 0; i < J_COUNT; ++i) goal[i] = g.arm.theta[i];
     goal[J_GRIPPER] = closing ? 0.15f : 1.0f;
+    if (g.arm.useConfiguredLimits) goal[J_GRIPPER]=clampf(goal[J_GRIPPER],g.arm.lower[J_GRIPPER],g.arm.upper[J_GRIPPER]);
     for (int i = 0; i < J_COUNT; ++i) g.arm.theta[i] = goal[i];   // instant in manual mode
 
     if (closing && g.arm.heldPart < 0) {

@@ -13,7 +13,7 @@ namespace RoboCell {
 
 
 IKResult solveIK(const ArmState& s, const Vec3& target, float approachDeg,
-                 bool elbowUp, float out[J_COUNT]) {
+                 bool elbowUp, float out[J_COUNT], int* rejectedJoint) {
     const float L1 = s.L1, L2 = s.L2, L3 = s.L3;
     const float phi = deg2rad(approachDeg);
 
@@ -48,23 +48,29 @@ IKResult solveIK(const ArmState& s, const Vec3& target, float approachDeg,
     while (sol[J_WRIST] > 180) sol[J_WRIST] -= 360;
     while (sol[J_WRIST] < -180) sol[J_WRIST] += 360;
 
-    if (!withinLimits(sol)) return IK_JOINT_LIMIT;
+    const int joint=limitingJoint(s,sol);
+    if (joint>=0) {
+        if (rejectedJoint) *rejectedJoint=joint;
+        return IK_JOINT_LIMIT;
+    }
     for (int i = 0; i < J_COUNT; ++i) out[i] = sol[i];
     return IK_OK;
 }
 
 IKResult solveIKFlexible(const ArmState& s, const Vec3& target, bool elbowUp,
-                         float out[J_COUNT], float* usedApproach) {
+                         float out[J_COUNT], float* usedApproach, int* rejectedJoint) {
     static const float approaches[] = {-90, -75, -60, -45, -30, -15, 0};
     IKResult last = IK_UNREACHABLE;
     for (float a : approaches) {
-        IKResult r = solveIK(s, target, a, elbowUp, out);
+        IKResult r = solveIK(s, target, a, elbowUp, out, rejectedJoint);
         if (r == IK_OK) { if (usedApproach) *usedApproach = a; return IK_OK; }
         if (r == IK_JOINT_LIMIT) last = IK_JOINT_LIMIT;
     }
     // try the other elbow configuration before giving up
     for (float a : approaches) {
-        if (solveIK(s, target, a, !elbowUp, out) == IK_OK) {
+        const auto alternate=solveIK(s,target,a,!elbowUp,out,rejectedJoint);
+        if (s.useConfiguredLimits && alternate==IK_JOINT_LIMIT) last=alternate;
+        if (alternate == IK_OK) {
             if (usedApproach) *usedApproach = a;
             return IK_OK;
         }
@@ -74,6 +80,7 @@ IKResult solveIKFlexible(const ArmState& s, const Vec3& target, bool elbowUp,
 
 const char* ikResultText(IKResult r) {
     switch (r) {
+        case IK_COLLISION: return "Target pose collides";
         case IK_OK: return "OK";
         case IK_UNREACHABLE: return "Target unreachable (outside |L1-L2| .. L1+L2)";
         case IK_JOINT_LIMIT: return "Solution violates joint limits";

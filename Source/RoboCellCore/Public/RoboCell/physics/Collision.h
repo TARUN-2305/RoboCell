@@ -21,6 +21,7 @@ struct Capsule {
 // Closest point on the box to p (clamp each coordinate).
 Vec3  closestPointOnAABB(const AABB& box, const Vec3& p);
 ROBOCELLCORE_API float distPointAABB(const AABB& box, const Vec3& p);
+ROBOCELLCORE_API bool capsulesIntersect(const Capsule& first,const Capsule& second);
 bool  sphereVsAABB(const Vec3& centre, float r, const AABB& box);
 // Exact distance between a segment and a box: the distance is a convex
 // function of the segment parameter t, so a ternary search finds its minimum.

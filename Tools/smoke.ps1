@@ -7,3 +7,5 @@ Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-Rob
 $expected='ROBOCELL_WORLD_CHECK manual=1 ik=1 unreachable=1 grip=1 sorted=9 views=9 bins=3 collisions=0'
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch $expected -Quiet)) { throw "Workcell integration check failed. See $worldLog" }
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_SAFETY_CHECK halt=1 resume=1 patrol=1 teach=1' -Quiet)) { throw "Safety and teach check failed. See $worldLog" }
+if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_LIMITS_CHECK toggle=1' -Quiet)) { throw "Enhanced limit toggle failed. See $worldLog" }
+if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_MOTION_CHECK pass=1' -Quiet)) { throw "Motion profile comparison failed. See $worldLog" }

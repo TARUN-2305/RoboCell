@@ -1,5 +1,6 @@
 #include "RoboCellGameMode.h"
 #include "RoboCellArm.h"
+#include "RoboCell/arm/PoseDiagnostics.h"
 #include "RoboCellSimSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "Engine/GameViewportClient.h"
@@ -67,6 +68,10 @@ void ARoboCellPlayerController::SetupInputComponent() {
     Map(TEXT("PickView"),EKeys::P); Map(TEXT("Wire"),EKeys::W);
     Map(TEXT("Stress"),EKeys::S); Map(TEXT("Submission"),EKeys::N); Map(TEXT("Stereo"),EKeys::V);
     Map(TEXT("Lab"),EKeys::F1); Map(TEXT("Lab"),EKeys::H);
+    Map(TEXT("AutoElbow"),EKeys::F7); Map(TEXT("PoseWarnings"),EKeys::F8);
+    Map(TEXT("Swept"),EKeys::Six); Map(TEXT("Self"),EKeys::Seven); Map(TEXT("Registry"),EKeys::Eight);
+    Map(TEXT("Profile"),EKeys::F6);
+    Map(TEXT("ConfiguredLimits"),EKeys::F4);
     Map(TEXT("LineAlgorithm"),EKeys::F2); Map(TEXT("ClipAlgorithm"),EKeys::F3);
     Map(TEXT("MapIn"),EKeys::Equals); Map(TEXT("MapOut"),EKeys::Hyphen);
     Map(TEXT("SaveProgram"),EKeys::F5); Map(TEXT("LoadProgram"),EKeys::F9);
@@ -102,6 +107,11 @@ void ARoboCellPlayerController::BeginPlay() {
     if (!Shot.IsEmpty()) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->FrozenForCapture=true;
+        if (FParse::Param(Cmd,TEXT("Motion"))) {
+            Press("ConfiguredLimits"); Press("Profile");
+            Sim->Queue({ECellAction::Speed,60});
+            Sim->Advance(1);
+        }
         if (FParse::Param(Cmd,TEXT("Contact"))) {
             Press("J2");
             for (int I=0;I<14;++I) Press("Less");
@@ -180,6 +190,14 @@ void ARoboCellPlayerController::Press(FName K) {
         for(TActorIterator<ARoboCellArm> It(GetWorld());It;++It) It->SetStress(Stress,StressMode);
     }
     else if (K=="Stereo") { Stereo=!Stereo; UpdateStereo(); }
+    else if (LabVisible && K=="Swept") Sim->Queue({ECellAction::Swept});
+    else if (LabVisible && K=="Self") Sim->Queue({ECellAction::Self});
+    else if (LabVisible && K=="Registry") Sim->Queue({ECellAction::Registry});
+    else if (K=="AutoElbow") Sim->Queue({ECellAction::AutoElbow});
+    else if (K=="PoseWarnings") Sim->Queue({ECellAction::PoseWarnings});
+    else if (K=="Profile") Sim->Queue({ECellAction::Profile});
+    else if (K=="Pick" && LabVisible && UpdateSpeedSlider()) return;
+    else if (K=="ConfiguredLimits") Sim->Queue({ECellAction::ConfiguredLimits});
     else if (K=="LineAlgorithm") Sim->Queue({ECellAction::Line});
     else if (K=="ClipAlgorithm") Sim->Queue({ECellAction::Clip});
     else if (K=="MapIn" || K=="MapOut") Sim->Queue({ECellAction::MapZoom,K=="MapIn"?1:-1});
@@ -219,6 +237,13 @@ void ARoboCellPlayerController::Press(FName K) {
             Sim->Queue({ECellAction::Target,0,P});
         }
     } else if (K.ToString().StartsWith(TEXT("J"))) Sim->Queue({ECellAction::Select,FCString::Atoi(*K.ToString().Mid(1))-1});
+}
+bool ARoboCellPlayerController::UpdateSpeedSlider() {
+    float X,Y;
+    if (!GetMousePosition(X,Y) || X<32 || X>276 || Y<592 || Y>615) return false;
+    const int Percent=FMath::RoundToInt(10+90*(X-32)/244.f);
+    GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Queue({ECellAction::Speed,Percent});
+    return true;
 }
 void ARoboCellPlayerController::UpdateView() {
     if (!CellCamera) return;
@@ -269,6 +294,7 @@ void ARoboCellPlayerController::UpdateStereo() {
 void ARoboCellPlayerController::PlayerTick(float Dt) {
     Super::PlayerTick(Dt);
     if (!CellCamera) return;
+    if (LabVisible && IsInputKeyDown(EKeys::LeftMouseButton)) UpdateSpeedSlider();
     if (IsInputKeyDown(EKeys::RightMouseButton)) {
         float X,Y; GetInputMouseDelta(X,Y);
         if (CameraMode==0) { Yaw+=X*.4f; Pitch=FMath::Clamp(Pitch-Y*.3f,4.f,87.f); }
@@ -283,7 +309,7 @@ void ARoboCellPlayerController::Capture() {
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
 #endif
-    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
+    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("Motion")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
     IFileManager::Get().MakeDirectory(*Dir,true);
     FString File=Dir/(FPaths::GetBaseFilename(Shot)+TEXT(".png"));
     ShotRequested=true;
@@ -345,7 +371,47 @@ void ARoboCellPlayerController::CheckWorld() {
     bool Teach=S.teach.waypoints.size()==2 && !S.teach.playing && S.arm.theta[J_BASE]==2;
     Press("Clear"); Sim->Advance(1); Teach=Teach && S.teach.waypoints.empty();
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_SAFETY_CHECK halt=%d resume=%d patrol=%d teach=%d"),Halt,Resume,Patrol,Teach);
-    FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach)?0:1);
+    Press("Reset"); Sim->Advance(1);
+    Press("ConfiguredLimits"); Sim->Advance(1);
+    bool LimitSwitch=S.arm.useConfiguredLimits;
+    Press("ConfiguredLimits"); Sim->Advance(1);
+    LimitSwitch=LimitSwitch && !S.arm.useConfiguredLimits;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_LIMITS_CHECK toggle=%d"),LimitSwitch);
+    auto TimeSort=[&]() {
+        Press("Reset"); Sim->Advance(1);
+        const int InitialCollisions=S.collisionCount;
+        Press("Auto");
+        int Ticks=0;
+        do { Sim->Advance(1); ++Ticks; } while (S.fsm.state!=FSM_DONE && Ticks<6000);
+        for (const auto& Bin:S.bins) if (Bin.count!=3) return -1;
+        return S.fsm.state==FSM_DONE && S.collisionCount==InitialCollisions ? Ticks : -1;
+    };
+    const int ClassicTicks=TimeSort();
+    Press("Reset"); Sim->Advance(1);
+    Press("ConfiguredLimits"); Press("Profile"); Sim->Advance(1);
+    Sim->Queue({ECellAction::Speed,50}); Sim->Advance(1);
+    const bool Speed=S.arm.boundedMotion && S.arm.speedOverride==.5f;
+    Sim->Queue({ECellAction::Speed,100}); Sim->Advance(1);
+    const int TrapezoidTicks=TimeSort();
+    Press("Reset"); Sim->Advance(1); Press("Profile"); Sim->Advance(1);
+    const int SCurveTicks=TimeSort();
+    Press("Reset"); Sim->Advance(1); Press("PoseWarnings"); Press("AutoElbow"); Sim->Advance(1);
+    const bool Assist=S.arm.warnNearLimits && S.arm.autoElbow;
+    Press("Elbow"); Sim->Advance(1);
+    LabVisible=true;
+    Press("Swept"); Press("Self"); Press("Registry"); Sim->Advance(1);
+    auto* Obstacle=GetWorld()->SpawnActor<ARoboCellFixture>();
+    Obstacle->Tags.Add(TEXT("RoboCell.Obstacle"));
+    Obstacle->Shape(TEXT("Cube"),CellPosition(S.pose.tip),{10,10,10},FColor::White);
+    Sim->Advance(1);
+    bool Hits[3]; std::string Reason;
+    const bool Registered=S.sweptCollision && S.selfCollision && S.registeredBoxes.size()==1 &&
+        armPoseCollides(S,S.arm.theta,Hits,&Reason);
+    Obstacle->Destroy(); Sim->Advance(1);
+    const bool Motion=Registered && S.registeredBoxes.empty() && Assist && !S.arm.autoElbow && Speed && ClassicTicks>0 && TrapezoidTicks>0 && SCurveTicks>0 &&
+        TrapezoidTicks<=ClassicTicks*1.5 && SCurveTicks<=ClassicTicks*1.5;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_MOTION_CHECK pass=%d classic=%d trapezoid=%d scurve=%d"),Motion,ClassicTicks,TrapezoidTicks,SCurveTicks);
+    FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach && LimitSwitch && Motion)?0:1);
 }
 void ARoboCellHUD::DrawHUD() {
     Super::DrawHUD();
@@ -369,14 +435,27 @@ void ARoboCellHUD::DrawHUD() {
     FString Status=S.messageTime>0?FString(UTF8_TO_TCHAR(S.message.c_str())):
         FString::Printf(TEXT("%s   %.2f"),UTF8_TO_TCHAR(RoboCell::JOINT_NAMES[S.arm.selectedJoint]),S.arm.theta[S.arm.selectedJoint]);
     DrawText(Status,Ink,34,Y-28);
+    if (S.arm.warnNearLimits) {
+        const auto Warning=RoboCell::poseWarning(S.arm,S.arm.warningDegrees);
+        if (!Warning.empty()) DrawText(UTF8_TO_TCHAR(Warning.c_str()),FLinearColor::Yellow,340,75);
+    }
     if (PC->LabVisible) {
         DrawLab(S);
         const TCHAR* Cost[]={TEXT("individual actors"),TEXT("instanced mesh"),TEXT("merged mesh")};
-        DrawRect(FLinearColor(.016f,.031f,.036f,.92f),20,401,272,123);
+        DrawRect(FLinearColor(.016f,.031f,.036f,.92f),20,401,272,215);
         DrawText(FString::Printf(TEXT("%s  /  %.1f fps"),Cost[PC->StressMode],1.f/FMath::Max(GetWorld()->GetDeltaSeconds(),.0001f)),Ink,32,409);
         DrawText(PC->Stress?TEXT("225 extra pyramids"):TEXT("S  Add 225 pyramids"),Ink,32,431);
         DrawText(TEXT("N  Submission    D  Depth    P  Pick IDs"),Ink,32,453);
         DrawText(PC->TwoSided?TEXT("X  Faces: both sides"):TEXT("X  Faces: front only"),Ink,32,475);
+        const auto& Arm=S.arm;
+        const TCHAR* Profile=!Arm.boundedMotion?TEXT("Classic"):Arm.profile==RoboCell::MotionProfile::SCurve?
+            TEXT("S-curve"):Arm.profile==RoboCell::MotionProfile::Trapezoidal?TEXT("Trapezoidal"):TEXT("Smoothstep");
+        DrawText(FString::Printf(TEXT("F6  %s     Speed %.0f%%"),Profile,Arm.speedOverride*100),Ink,32,542);
+        DrawText(FString::Printf(TEXT("Peak  %.0f deg/s    %.0f deg/s²"),Arm.peakVelocity*Arm.speedOverride,
+            Arm.peakAcceleration*Arm.speedOverride*Arm.speedOverride),Ink,32,564);
+        DrawRect(FLinearColor(.28f,.33f,.34f),32,597,244,8);
+        DrawRect(FLinearColor(.98f,.46f,.07f),32+240*(Arm.speedOverride-.1f)/.9f,593,4,16);
+        DrawText(S.arm.useConfiguredLimits?TEXT("F4  Enhanced joint limits"):TEXT("F4  Classic joint limits"),Ink,32,519);
         DrawText(TEXT("F2  Line    F3  Clip    V  Stereo"),Ink,32,497);
     }
     float X=Canvas->ClipX-212;

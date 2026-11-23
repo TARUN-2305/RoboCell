@@ -16,6 +16,7 @@ ROBOCELLCORE_API AABB binBox(const Bin& b);
 
 // Would the arm collide in this pose? Fills hits[3] (per link) and a reason.
 ROBOCELLCORE_API bool armPoseCollides(const App& a, const float th[J_COUNT], bool hits[3], std::string* why);
+ROBOCELLCORE_API bool sweptPoseCollides(const App& a,const float target[J_COUNT],bool hits[3],std::string& reason);
 // Apply angles only if collision-free; otherwise flag the links red and beep.
 ROBOCELLCORE_API bool tryApplyAngles(App& a, const float th[J_COUNT]);
 // Solve IK for a world target and start a smooth move. Returns the IK result.

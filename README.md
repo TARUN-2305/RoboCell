@@ -19,3 +19,6 @@ Press **H** or **F1** to see the selected joint matrices and the software mini-m
 During a sort, walk the operator with **I/J/K/L** or press **O** to start patrol. With the safety zone enabled, entry halts the arm and exit resumes its move. **Z** toggles the zone. In Manual mode use **T** to record a pose, **Y** to play the sequence and **U** to clear it. **F5** saves the sequence to `Saved/Programs/Classic.json` and **F9** reloads it.
 
 **D** shows depth, **P** shows picking IDs and **W** selects wireframe. **X** switches front-only and two-sided parts. **V** selects a stereo pair. **S** adds 225 pyramids and **N** cycles individual actors, instancing and one merged mesh. **A/B** toggle joint axes and bounds, **F** toggles lighting, and **[ or ]** adjusts the perspective near plane.
+
+In the Lab, **F4** toggles configured joint limits while the arm is idle. **F6** cycles bounded trapezoidal, S-curve and smoothstep moves, then restores Classic motion. Drag the speed slider to set 10–100 percent with a bounded profile. **F7** enables automatic elbow selection and **E** returns to manual elbow selection. **F8** toggles near-limit and singularity warnings.
+With the Lab open, **6** toggles swept collision checks, **7** toggles non-adjacent link self-collision, and **8** includes scene actors tagged RoboCell.Obstacle in collision checks.

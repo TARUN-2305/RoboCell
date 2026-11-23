@@ -4,7 +4,7 @@
 #include "RoboCell/Frames.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { Mode, Auto, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
+enum class ECellAction { Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;
@@ -26,6 +26,7 @@ private:
     RoboCell::App WorldState;
     TArray<FCellCommand> Commands;
     double Remainder = 0;
+    void RefreshObstacles();
     void Apply(const FCellCommand& Cmd);
 };
 

@@ -26,3 +26,7 @@ WorldSubsystem.h exposes UTickableWorldSubsystem. EnhancedInputComponent.h and I
 ## Phase 4 rendering and inspection
 
 UE 5.8.4 GameViewportClient.cpp derives wireframe from ViewModeIndex for each view family. SetViewMode selects the wireframe mode. HUD.h defaults DrawTexture to translucent blending. Scene-capture overlays require opaque blending to display the RGB channels independently of render-target alpha. CameraTypes.h exposes FMinimalViewInfo::PerspectiveNearClipPlane in centimetres. The Classic near plane starts at 5 cm and changes in 25 cm increments.
+
+## Phase 5 motion and collision
+
+UDataAsset and UDataAssetFactory in the installed engine support the generated DA_ArmConfig. UCapsuleComponent exposes the scaled radius and the scaled half-height excluding the hemispheres. The obstacle registry converts each registered primitive into Classic units using the same frame adapter as the robot. Capsule endpoints follow the component up vector, including actor rotation.

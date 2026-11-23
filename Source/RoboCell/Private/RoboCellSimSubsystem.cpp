@@ -1,6 +1,9 @@
 #include "RoboCellSimSubsystem.h"
 #include <algorithm>
+#include "EngineUtils.h"
+#include "Components/CapsuleComponent.h"
 #include "TeachProgram.h"
+#include "ArmConfigAsset.h"
 #include "Misc/Paths.h"
 
 void URoboCellSimSubsystem::Initialize(FSubsystemCollectionBase& Collection) {
@@ -17,7 +20,31 @@ void URoboCellSimSubsystem::Tick(float Dt) {
     Remainder-=Steps/60.0;
     Advance(Steps);
 }
+void URoboCellSimSubsystem::RefreshObstacles() {
+    auto& S=WorldState;
+    S.registeredBoxes.clear();
+    S.registeredCapsules.clear();
+    for (TActorIterator<AActor> It(GetWorld());It;++It) {
+        if (!It->ActorHasTag(TEXT("RoboCell.Obstacle"))) continue;
+        TInlineComponentArray<UPrimitiveComponent*> Shapes;
+        It->GetComponents(Shapes);
+        for (auto* Shape:Shapes) {
+            if (!Shape->IsRegistered() || Shape->GetCollisionEnabled()==ECollisionEnabled::NoCollision) continue;
+            if (auto* Capsule=Cast<UCapsuleComponent>(Shape)) {
+                const FVector Offset=Capsule->GetUpVector()*Capsule->GetScaledCapsuleHalfHeight_WithoutHemisphere();
+                const FVector Center=Capsule->GetComponentLocation();
+                S.registeredCapsules.push_back({CorePosition(Center-Offset),CorePosition(Center+Offset),
+                    CorePosition(FVector(0,0,Capsule->GetScaledCapsuleRadius())).y});
+            } else {
+                const auto Center=CorePosition(Shape->Bounds.Origin);
+                const auto Extent=CorePosition(Shape->Bounds.BoxExtent);
+                S.registeredBoxes.push_back({Center,{std::abs(Extent.x),std::abs(Extent.y),std::abs(Extent.z)}});
+            }
+        }
+    }
+}
 void URoboCellSimSubsystem::Advance(int Steps) {
+    if (Steps>0 && WorldState.registryEnabled) RefreshObstacles();
     for (int I=0; I<Steps; ++I) {
         for (const auto& Cmd:Commands) Apply(Cmd);
         Commands.Reset();
@@ -29,6 +56,39 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     auto& S=WorldState;
     auto& A=S.arm;
     switch(Cmd.Action) {
+    case ECellAction::Swept: S.sweptCollision=!S.sweptCollision; break;
+    case ECellAction::Self: S.selfCollision=!S.selfCollision; break;
+    case ECellAction::Registry:
+        S.registryEnabled=!S.registryEnabled;
+        if (S.registryEnabled) RefreshObstacles();
+        break;
+    case ECellAction::PoseWarnings: A.warnNearLimits=!A.warnNearLimits; break;
+    case ECellAction::AutoElbow: A.autoElbow=!A.autoElbow; break;
+    case ECellAction::Profile: {
+        if (A.moving) { S.showMessage("Finish the move before changing profiles"); break; }
+        if (!A.boundedMotion) {
+            A.profile=MotionProfile::Trapezoidal;
+            A.boundedMotion=true;
+        } else if (A.profile==MotionProfile::Trapezoidal) A.profile=MotionProfile::SCurve;
+        else if (A.profile==MotionProfile::SCurve) A.profile=MotionProfile::Smoothstep;
+        else { A.boundedMotion=false; A.speedOverride=1; }
+        break;
+    }
+    case ECellAction::Speed:
+        if (A.boundedMotion) A.speedOverride=FMath::Clamp(Cmd.Value,10,100)/100.f;
+        else S.showMessage("Select a bounded profile to adjust speed");
+        break;
+    case ECellAction::ConfiguredLimits:
+        if (A.moving || S.fsm.running || S.teach.playing) {
+            S.showMessage("Finish the move before changing limits");
+        } else if (A.useConfiguredLimits) {
+            A.useConfiguredLimits=false;
+            S.showMessage("Classic joint limits");
+        } else {
+            const auto* Config=LoadObject<UArmConfigAsset>(nullptr,TEXT("/Game/RoboCell/Data/DA_ArmConfig.DA_ArmConfig"));
+            S.showMessage(Config && Config->Apply(A) ? "Enhanced joint limits" : "Invalid limits for current pose");
+        }
+        break;
     case ECellAction::Bounds: S.set.bounds=!S.set.bounds; break;
     case ECellAction::Axes: S.set.axes=!S.set.axes; break;
     case ECellAction::ManualHitDemo:
@@ -84,7 +144,7 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
         if (S.fsm.running) behaviourStop(S); else behaviourStart(S);
         break;
     case ECellAction::Select: A.selectedJoint=(Cmd.Value+J_COUNT)%J_COUNT; break;
-    case ECellAction::Elbow: A.elbowUp=!A.elbowUp; break;
+    case ECellAction::Elbow: A.autoElbow=false; A.elbowUp=!A.elbowUp; break;
     case ECellAction::Target:
         if (A.mode==MODE_IK) commandIK(S,Cmd.Target);
         break;
