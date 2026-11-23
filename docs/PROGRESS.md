@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 4 in progress. Last passed gate: gate-03.
+Phase 5 is next. Last passed gate: gate-04.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Present the Classic arm, table, bins and nine parts in the generated test world.
-2. Connect the fixed-step world subsystem, controls and cameras to the tested core.
-3. Run the world sort and manual/IK checks and inspect the three camera captures for Gate 03.
+1. Implement configurable Enhanced joint limits and failure reasons.
+2. Add motion profiles, speed override and diagnostic tests.
+3. Verify Classic parity and measure Enhanced sorting time against the same scenario.
 ## Phase 1 build attempt
 
 Created the UE descriptor, editor/game targets, three module rules and entry points, a module-load automation test, generated-map script and build/test/smoke/package wrappers. L_TestCell creation, editor automation, packaging and gameplay smoke remain unverified. The current smoke wrapper is the Phase 1 editor-map check.
@@ -35,3 +35,10 @@ The first playable workcell build passed its world test: manual=1, ik=1, unreach
 
 ## Gate 03 · passed · 2026-11-22
 Tools/ci_local.ps1 succeeded. Nine tests passed including RoboCell.Sim.WorkcellPIE. Report Saved/Automation/2b57e695-9d65-4f57-95fd-7c916efe64d3/index.json. CellWorldCheck.log recorded manual=1 ik=1 unreachable=1 grip=1 sorted=9 views=9 bins=3 collisions=0. Each bin reported three matching part actors overlapping its trigger. Three D3D11 screenshots captured and inspected after framing adjustments. See reviews/GATE-03.md. Next: operator safety, teach controls, and Lab demonstrations with parity checks.
+
+## Phase 4 verification · 2026-11-23
+UE 5.8.4 built the Lab HUD, safety controls and teach-program changes. Saved/Logs/CellWorldCheck.log records halt=1 resume=1 patrol=1 teach=1 and sorted=9 bins=3 collisions=0. The reference exporter produced 24 mini-map configurations. Remaining gate checks include the automation report, real-RHI screenshot inspection, and the legacy demo checklist.
+Automation report Saved/Automation/5ccb0cbc-ba7d-43c4-8eae-7f8357264c1d/index.json recorded 11 passing tests. During GPU inspection the wireframe and stereo captures both showed the ordinary lit orbit view. Corrections are being rebuilt and re-captured before tagging.
+
+## Gate 04 · passed · 2026-11-23
+Tools/ci_local.ps1 exited 0. Report Saved/Automation/d78ab33a-66ba-4d8a-9ffc-ba375019404c/index.json records 11 passing tests, including PIE, Classic fixtures, the 72 mini-map counter comparisons and JSON round-trip/rejection. CellWorldCheck.log records halt=1 resume=1 patrol=1 teach=1 and 9 sorted with zero collisions. The safety check requires exactly one entry beep event and no additional event during the 90-step hold. Twelve reviewed D3D11 images and the demo checklist are in reviews/GATE-04.md. Source audio is loaded from Engine Content; speaker output was not audited.

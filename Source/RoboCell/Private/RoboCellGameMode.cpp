@@ -2,6 +2,10 @@
 #include "RoboCellArm.h"
 #include "RoboCellSimSubsystem.h"
 #include "Camera/CameraActor.h"
+#include "Engine/GameViewportClient.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "HAL/IConsoleManager.h"
 #include "Camera/CameraComponent.h"
 #include "Components/LightComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -22,6 +26,10 @@
 #include "ShaderCompiler.h"
 #endif
 
+void ARoboCellCamera::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) {
+    Super::CalcCamera(DeltaTime,OutResult);
+    OutResult.PerspectiveNearClipPlane=NearCm;
+}
 ARoboCellGameMode::ARoboCellGameMode() {
     PlayerControllerClass=ARoboCellPlayerController::StaticClass();
     HUDClass=ARoboCellHUD::StaticClass();
@@ -52,6 +60,20 @@ void ARoboCellPlayerController::SetupInputComponent() {
         Context->MapKey(Action,Key);
         Enhanced->BindAction(Action,ETriggerEvent::Started,this,&ARoboCellPlayerController::Press,FName(Name));
     };
+    Map(TEXT("Depth"),EKeys::D); Map(TEXT("BackFaces"),EKeys::X);
+    Map(TEXT("Bounds"),EKeys::B); Map(TEXT("Axes"),EKeys::A);
+    Map(TEXT("Lighting"),EKeys::F);
+    Map(TEXT("NearDown"),EKeys::LeftBracket); Map(TEXT("NearUp"),EKeys::RightBracket);
+    Map(TEXT("PickView"),EKeys::P); Map(TEXT("Wire"),EKeys::W);
+    Map(TEXT("Stress"),EKeys::S); Map(TEXT("Submission"),EKeys::N); Map(TEXT("Stereo"),EKeys::V);
+    Map(TEXT("Lab"),EKeys::F1); Map(TEXT("Lab"),EKeys::H);
+    Map(TEXT("LineAlgorithm"),EKeys::F2); Map(TEXT("ClipAlgorithm"),EKeys::F3);
+    Map(TEXT("MapIn"),EKeys::Equals); Map(TEXT("MapOut"),EKeys::Hyphen);
+    Map(TEXT("SaveProgram"),EKeys::F5); Map(TEXT("LoadProgram"),EKeys::F9);
+    Map(TEXT("North"),EKeys::I); Map(TEXT("South"),EKeys::K);
+    Map(TEXT("West"),EKeys::J); Map(TEXT("East"),EKeys::L);
+    Map(TEXT("Patrol"),EKeys::O); Map(TEXT("Zone"),EKeys::Z);
+    Map(TEXT("Record"),EKeys::T); Map(TEXT("Playback"),EKeys::Y); Map(TEXT("Clear"),EKeys::U);
     Map(TEXT("Mode"),EKeys::M); Map(TEXT("Auto"),EKeys::SpaceBar);
     Map(TEXT("Grip"),EKeys::G); Map(TEXT("Elbow"),EKeys::E);
     Map(TEXT("Camera"),EKeys::C); Map(TEXT("Reset"),EKeys::R);
@@ -67,7 +89,7 @@ void ARoboCellPlayerController::SetupInputComponent() {
 }
 void ARoboCellPlayerController::BeginPlay() {
     Super::BeginPlay();
-    CellCamera=GetWorld()->SpawnActor<ACameraActor>();
+    CellCamera=GetWorld()->SpawnActor<ARoboCellCamera>();
     SetViewTarget(CellCamera);
     SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     const TCHAR* Cmd=FCommandLine::Get();
@@ -76,20 +98,109 @@ void ARoboCellPlayerController::BeginPlay() {
     FParse::Value(Cmd,TEXT("Cam="),Mark);
     if (Mark==TEXT("Cell_Top")) CameraMode=1;
     if (Mark==TEXT("Gripper_Cam")) CameraMode=2;
+    LabVisible=FParse::Param(Cmd,TEXT("Lab"));
     if (!Shot.IsEmpty()) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->FrozenForCapture=true;
+        if (FParse::Param(Cmd,TEXT("Contact"))) {
+            Press("J2");
+            for (int I=0;I<14;++I) Press("Less");
+            Sim->Advance(60);
+        }
+        if (FParse::Param(Cmd,TEXT("MapDetail"))) {
+            for (int I=0;I<5;++I) Press("MapIn");
+            Press("LineAlgorithm");
+            Press("ClipAlgorithm");
+            Sim->Advance(1);
+        }
         if (FParse::Param(Cmd,TEXT("Auto"))) Sim->Queue({ECellAction::Auto});
         float Seconds=0;
         FParse::Value(Cmd,TEXT("Sim="),Seconds);
         Sim->Advance(FMath::RoundToInt(FMath::Clamp(Seconds,0.f,240.f)*60));
+        if (FParse::Param(Cmd,TEXT("OperatorIn"))) {
+            Sim->Queue({ECellAction::OperatorMove,0,{-3,0,-2.5f}});
+            Sim->Advance(1);
+        }
     }
     UpdateView();
+    if (!Shot.IsEmpty()) {
+        if (FParse::Param(Cmd,TEXT("Stereo"))) Press("Stereo");
+        if (FParse::Param(Cmd,TEXT("Bounds"))) Press("Bounds");
+        if (FParse::Param(Cmd,TEXT("Axes"))) Press("Axes");
+        if (FParse::Param(Cmd,TEXT("ManualHit"))) GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Queue({ECellAction::ManualHitDemo});
+        if (FParse::Param(Cmd,TEXT("Bounds")) || FParse::Param(Cmd,TEXT("Axes")) || FParse::Param(Cmd,TEXT("ManualHit")))
+            GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Advance(1);
+        if (FParse::Param(Cmd,TEXT("PickView"))) Press("PickView");
+        if (FParse::Param(Cmd,TEXT("Depth"))) Press("Depth");
+        if (FParse::Param(Cmd,TEXT("BackFaces"))) Press("BackFaces");
+        if (FParse::Param(Cmd,TEXT("Wire"))) Press("Wire");
+        if (FParse::Param(Cmd,TEXT("Stress"))) {
+            Press("Stress");
+            int Submission=0;
+            FParse::Value(Cmd,TEXT("Submission="),Submission);
+            for(int I=0;I<FMath::Clamp(Submission,0,2);++I) Press("Submission");
+        }
+    }
 }
 void ARoboCellPlayerController::Press(FName K) {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     auto& S=Sim->State();
-    if (K=="Camera") CameraMode=(CameraMode+1)%3;
+    const bool Shift=IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift);
+    if (K=="Lab") LabVisible=!LabVisible;
+    else if (K=="Bounds") Sim->Queue({ECellAction::Bounds});
+    else if (K=="Axes") Sim->Queue({ECellAction::Axes});
+    else if (K=="Lighting") {
+        Lighting=!Lighting;
+        if (auto* View=GetWorld()->GetGameViewport()) View->SetViewMode(Lighting?VMI_Lit:VMI_Unlit);
+    }
+    else if ((K=="NearDown" || K=="NearUp") && CellCamera) {
+        CellCamera->NearCm=FMath::Clamp(CellCamera->NearCm+(K=="NearUp"?25.f:-25.f),2.5f,1000.f);
+        ClientMessage(FString::Printf(TEXT("Near plane %.1f cm"),CellCamera->NearCm));
+    }
+    else if (K=="Depth" || K=="PickView" || K=="Wire") {
+        int Mode=K=="Depth"?1:K=="PickView"?2:3;
+        RenderMode=RenderMode==Mode?0:Mode;
+        auto* View=GetWorld()->GetGameViewport();
+        if (View) {
+            const FName Buffer=RenderMode==1?FName("SceneDepth"):FName("CustomStencil");
+            if (auto* Target=IConsoleManager::Get().FindConsoleVariable(TEXT("r.BufferVisualizationTarget")))
+                Target->Set(*Buffer.ToString(),ECVF_SetByConsole);
+            View->SetViewMode(RenderMode==3?VMI_Wireframe:Lighting?VMI_Lit:VMI_Unlit);
+            View->SetCurrentBufferVisualizationMode(Buffer);
+            View->EngineShowFlags.SetVisualizeBuffer(RenderMode==1 || RenderMode==2);
+            View->EngineShowFlags.SetWireframe(RenderMode==3);
+        }
+    }
+    else if (K=="BackFaces") {
+        TwoSided=!TwoSided;
+        for(TActorIterator<ARoboCellPart> It(GetWorld());It;++It) It->SetTwoSided(TwoSided);
+    }
+    else if (K=="Stress" || K=="Submission") {
+        if (K=="Stress") Stress=!Stress; else StressMode=(StressMode+1)%3;
+        for(TActorIterator<ARoboCellArm> It(GetWorld());It;++It) It->SetStress(Stress,StressMode);
+    }
+    else if (K=="Stereo") { Stereo=!Stereo; UpdateStereo(); }
+    else if (K=="LineAlgorithm") Sim->Queue({ECellAction::Line});
+    else if (K=="ClipAlgorithm") Sim->Queue({ECellAction::Clip});
+    else if (K=="MapIn" || K=="MapOut") Sim->Queue({ECellAction::MapZoom,K=="MapIn"?1:-1});
+    else if (K=="SaveProgram") Sim->Queue({ECellAction::Save});
+    else if (K=="LoadProgram") Sim->Queue({ECellAction::Load});
+    else if (LabVisible && Shift && (K=="Previous" || K=="Next" || K=="More" || K=="Less"))
+        Sim->Queue({ECellAction::MapPan,0,{float((K=="More")-(K=="Less")),0,float((K=="Next")-(K=="Previous"))}});
+    else if (K=="North" || K=="South" || K=="West" || K=="East") {
+        RoboCell::Vec3 Delta{};
+        if (K=="North") Delta.z=-.25f;
+        if (K=="South") Delta.z=.25f;
+        if (K=="West") Delta.x=-.25f;
+        if (K=="East") Delta.x=.25f;
+        Sim->Queue({ECellAction::OperatorMove,0,Delta});
+    }
+    else if (K=="Patrol") Sim->Queue({ECellAction::Patrol});
+    else if (K=="Zone") Sim->Queue({ECellAction::Zone});
+    else if (K=="Record") Sim->Queue({ECellAction::Record});
+    else if (K=="Playback") Sim->Queue({ECellAction::Playback});
+    else if (K=="Clear") Sim->Queue({ECellAction::Clear});
+    else if (K=="Camera") CameraMode=(CameraMode+1)%3;
     else if (K=="ZoomIn" || K=="ZoomOut") Distance=FMath::Clamp(Distance*(K=="ZoomIn"?.9f:1.1f),200.f,1500.f);
     else if (K=="Mode") Sim->Queue({ECellAction::Mode});
     else if (K=="Auto") Sim->Queue({ECellAction::Auto});
@@ -130,6 +241,30 @@ void ARoboCellPlayerController::UpdateView() {
         Rotation=(Focus-Eye).Rotation();
     }
     CellCamera->SetActorLocationAndRotation(Eye,Rotation);
+    if (Stereo) UpdateStereo();
+}
+void ARoboCellPlayerController::UpdateStereo() {
+    if (!CellCamera) return;
+    if (Stereo && Eyes.IsEmpty()) {
+        for(int I=0;I<2;++I) {
+            auto* Eye=NewObject<USceneCaptureComponent2D>(CellCamera);
+            auto* RT=NewObject<UTextureRenderTarget2D>(Eye);
+            RT->InitCustomFormat(640,720,PF_B8G8R8A8,false);
+            Eye->TextureTarget=RT;
+            Eye->CaptureSource=ESceneCaptureSource::SCS_FinalColorLDR;
+            Eye->SetupAttachment(CellCamera->GetRootComponent());
+            Eye->SetRelativeLocation(FVector(0,(I?1:-1)*3.2,0));
+            CellCamera->AddInstanceComponent(Eye);
+            Eye->RegisterComponent();
+            Eyes.Add(Eye);
+        }
+    }
+    for(USceneCaptureComponent2D* Eye : Eyes) {
+        Eye->bCaptureEveryFrame=Stereo; Eye->bCaptureOnMovement=Stereo;
+        Eye->ProjectionType=CellCamera->GetCameraComponent()->ProjectionMode;
+        Eye->OrthoWidth=CellCamera->GetCameraComponent()->OrthoWidth;
+        Eye->FOVAngle=CellCamera->GetCameraComponent()->FieldOfView;
+    }
 }
 void ARoboCellPlayerController::PlayerTick(float Dt) {
     Super::PlayerTick(Dt);
@@ -148,7 +283,7 @@ void ARoboCellPlayerController::Capture() {
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
 #endif
-    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("docs/reviews/GATE-03"));
+    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
     IFileManager::Get().MakeDirectory(*Dir,true);
     FString File=Dir/(FPaths::GetBaseFilename(Shot)+TEXT(".png"));
     ShotRequested=true;
@@ -188,13 +323,38 @@ void ARoboCellPlayerController::CheckWorld() {
         if (It->MatchingPartsInside()==3) ++Bins;
     bool Success=Manual && IK && Rejected && Grip && Sorted==9 && Views==9 && Bins==3 && S.collisionCount==0;
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORLD_CHECK manual=%d ik=%d unreachable=%d grip=%d sorted=%d views=%d bins=%d collisions=%d"),Manual,IK,Rejected,Grip,Sorted,Views,Bins,S.collisionCount);
-    FPlatformMisc::RequestExitWithStatus(false,Success?0:1);
+    Press("Reset"); Sim->Advance(1); Press("Auto"); Sim->Advance(12);
+    const int Pending=S.fsm.state;
+    const unsigned BeforeEntry=S.beepSerial;
+    for (int I=0;I<12;++I) Press("West");
+    for (int I=0;I<10;++I) Press("North");
+    Sim->Advance(1);
+    const auto Tip=S.pose.tip;
+    const auto Beeps=S.beepSerial;
+    Sim->Advance(90);
+    bool Halt=S.arm.halted && S.fsm.state==FSM_HALT && S.fsm.resumeState==Pending &&
+        (S.pose.tip-Tip).length()<1.e-6f && S.beepSerial==Beeps && Beeps==BeforeEntry+1;
+    for (int I=0;I<12;++I) Press("East");
+    Sim->Advance(12);
+    bool Resume=!S.arm.halted && S.fsm.state!=FSM_HALT && (S.pose.tip-Tip).length()>1.e-4f;
+    Press("Patrol"); Sim->Advance(1);
+    bool Patrol=S.op.patrol;
+    Press("East"); Sim->Advance(1); Patrol=Patrol && !S.op.patrol;
+    Press("Reset"); Sim->Advance(1); Press("J1"); Press("Record"); Press("More"); Press("Record");
+    Sim->Advance(1); Press("Less"); Press("Playback"); Sim->Advance(240);
+    bool Teach=S.teach.waypoints.size()==2 && !S.teach.playing && S.arm.theta[J_BASE]==2;
+    Press("Clear"); Sim->Advance(1); Teach=Teach && S.teach.waypoints.empty();
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_SAFETY_CHECK halt=%d resume=%d patrol=%d teach=%d"),Halt,Resume,Patrol,Teach);
+    FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach)?0:1);
 }
 void ARoboCellHUD::DrawHUD() {
     Super::DrawHUD();
     if (!Canvas) return;
     auto* PC=Cast<ARoboCellPlayerController>(PlayerOwner);
     if (!PC) return;
+    if (PC->Stereo && PC->Eyes.Num()==2) {
+        for (int I=0;I<2;++I) DrawTexture(PC->Eyes[I]->TextureTarget,Canvas->ClipX*.5f*I,0,Canvas->ClipX*.5f,Canvas->ClipY,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+    }
     auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
     const TCHAR* Modes[]={TEXT("Manual"),TEXT("IK"),TEXT("Auto")};
     const TCHAR* Cameras[]={TEXT("Orbit"),TEXT("Top"),TEXT("Gripper")};
@@ -209,4 +369,22 @@ void ARoboCellHUD::DrawHUD() {
     FString Status=S.messageTime>0?FString(UTF8_TO_TCHAR(S.message.c_str())):
         FString::Printf(TEXT("%s   %.2f"),UTF8_TO_TCHAR(RoboCell::JOINT_NAMES[S.arm.selectedJoint]),S.arm.theta[S.arm.selectedJoint]);
     DrawText(Status,Ink,34,Y-28);
+    if (PC->LabVisible) {
+        DrawLab(S);
+        const TCHAR* Cost[]={TEXT("individual actors"),TEXT("instanced mesh"),TEXT("merged mesh")};
+        DrawRect(FLinearColor(.016f,.031f,.036f,.92f),20,401,272,123);
+        DrawText(FString::Printf(TEXT("%s  /  %.1f fps"),Cost[PC->StressMode],1.f/FMath::Max(GetWorld()->GetDeltaSeconds(),.0001f)),Ink,32,409);
+        DrawText(PC->Stress?TEXT("225 extra pyramids"):TEXT("S  Add 225 pyramids"),Ink,32,431);
+        DrawText(TEXT("N  Submission    D  Depth    P  Pick IDs"),Ink,32,453);
+        DrawText(PC->TwoSided?TEXT("X  Faces: both sides"):TEXT("X  Faces: front only"),Ink,32,475);
+        DrawText(TEXT("F2  Line    F3  Clip    V  Stereo"),Ink,32,497);
+    }
+    float X=Canvas->ClipX-212;
+    DrawRect(FLinearColor(.016f,.031f,.036f,.9f),X,18,192,83);
+    DrawText(S.arm.halted?TEXT("SAFETY STOP"):S.set.safetyEnabled?TEXT("ZONE CLEAR"):TEXT("ZONE DISABLED"),
+        S.arm.halted?FLinearColor(1,.35f,.25f):Ink,X+12,26);
+    DrawText(FString::Printf(TEXT("Contact  %.1f N"),S.force.smooth),Ink,X+12,49);
+    DrawRect(FLinearColor(.2f,.24f,.25f),X+12,77,168,8);
+    float RGB[3]; RoboCell::forceColour(S.force,RGB);
+    DrawRect(FLinearColor(RGB[0],RGB[1],RGB[2]),X+12,77,168*FMath::Clamp(S.force.smooth/S.force.maxForce(),0.f,1.f),8);
 }

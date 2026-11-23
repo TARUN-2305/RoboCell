@@ -1,10 +1,30 @@
-param([ValidateSet('Cell_Orbit_Default','Cell_Top','Gripper_Cam')][string[]]$Camera=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam'))
+param([string[]]$Camera,[switch]$Lab)
 . "$PSScriptRoot/engine.ps1"
+$labFlags=[ordered]@{
+    Lab_Safety=@('-Auto','-Sim=0.75','-OperatorIn')
+    Lab_Collision=@('-ManualHit','-Bounds','-Axes')
+    Lab_Contact=@('-Contact')
+    Lab_MapDetail=@('-MapDetail')
+    Lab_Depth=@('-Depth')
+    Lab_Pick=@('-PickView')
+    Lab_Wire=@('-Wire')
+    Lab_BackFaces=@('-BackFaces')
+    Lab_Stereo=@('-Stereo')
+    Lab_Actors=@('-Stress','-Submission=0')
+    Lab_Instances=@('-Stress','-Submission=1')
+    Lab_Merged=@('-Stress','-Submission=2')
+}
+$cellCameras=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam')
+$marks=if ($Lab) { $labFlags.Keys } else { $cellCameras }
+if (!$Camera) { $Camera=@($marks) }
+$gate=if ($Lab) { 'GATE-04' } else { 'GATE-03' }
 foreach ($mark in $Camera) {
-    $output="$Repo/docs/reviews/GATE-03/$mark.png"
+    if ($mark -notin $marks) { throw "Unknown $gate screenshot mark $mark" }
+    $output="$Repo/docs/reviews/$gate/$mark.png"
     $start=[DateTime]::UtcNow
     $argsForShot=@($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$mark","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
     if ($mark -eq 'Gripper_Cam') { $argsForShot+=@('-Auto','-Sim=0.75') }
+    if ($Lab) { $argsForShot+=@('-Lab')+$labFlags[$mark] }
     Invoke-Checked $Editor $argsForShot
     $png=Get-Item -LiteralPath $output
     if ($png.Length -lt 1000 -or $png.LastWriteTimeUtc -lt $start) { throw "No fresh screenshot for $mark" }

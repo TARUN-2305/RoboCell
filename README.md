@@ -11,3 +11,11 @@ The Unreal project targets UE 5.8.4 on Win64. Install VS 2022 with the C++ game 
 After building, run `./Tools/play.ps1` from PowerShell. Press **Space** to start or pause the nine-part sort. **C** cycles orbit, overhead and wrist-mounted views. Drag with the right mouse button to orbit or pan the overhead view. The wheel zooms.
 
 Use **M** to cycle Manual, IK and Auto. In Manual, select a joint with **1–5** and move it with **Left/Right**. **G** opens or closes the gripper. In IK mode, click a part or a point on the table to target it and press **E** to change elbow preference. **R** resets the arrangement.
+
+## Explore the Lab
+
+Press **H** or **F1** to see the selected joint matrices and the software mini-map. **F2** changes the line algorithm, **F3** changes the clipping algorithm, **âˆ’/=** zoom and **Shift + arrows** pan. The three counters show which segments were accepted, clipped or rejected.
+
+During a sort, walk the operator with **I/J/K/L** or press **O** to start patrol. With the safety zone enabled, entry halts the arm and exit resumes its move. **Z** toggles the zone. In Manual mode use **T** to record a pose, **Y** to play the sequence and **U** to clear it. **F5** saves the sequence to `Saved/Programs/Classic.json` and **F9** reloads it.
+
+**D** shows depth, **P** shows picking IDs and **W** selects wireframe. **X** switches front-only and two-sided parts. **V** selects a stereo pair. **S** adds 225 pyramids and **N** cycles individual actors, instancing and one merged mesh. **A/B** toggle joint axes and bounds, **F** toggles lighting, and **[ or ]** adjusts the perspective near plane.

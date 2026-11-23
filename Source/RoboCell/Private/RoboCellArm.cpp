@@ -6,7 +6,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "MeshDescriptionBuilder.h"
+#include "StaticMeshAttributes.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "DrawDebugHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace {
 const FColor Graphite(44,56,62), Steel(102,122,128), Amber(246,149,36), Ivory(195,203,195);
@@ -69,6 +75,7 @@ UStaticMeshComponent* ARoboCellFixture::Shape(const TCHAR* Mesh,FVector Pos,FVec
     C->SetupAttachment(GetRootComponent());
     C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,*Path));
     C->SetMaterial(0,Paint(Color));
+    C->SetRenderCustomDepth(true); C->SetCustomDepthStencilValue(0);
     C->SetRelativeLocation(Pos);
     C->SetRelativeScale3D(Size/100);
     C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -126,6 +133,19 @@ void ARoboCellPart::Build(int PartIndex) {
     M->RegisterComponent();
     M->CreateMeshSection_LinearColor(0,Data.Vertices,Data.Indices,Data.Normals,{},{},{},true);
     M->SetMaterial(0,Paint(Palette[State.parts[Index].colorIndex]));
+    M->SetRenderCustomDepth(true);
+    M->SetCustomDepthStencilValue(Index+1);
+    Surface=M;
+}
+void ARoboCellPart::SetTwoSided(bool Enabled) {
+    const auto& Data=Gasket(GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().set.sierpinskiDepth);
+    if (!Enabled) { Surface->ClearMeshSection(1); return; }
+    auto Back=Data.Indices;
+    auto Normals=Data.Normals;
+    for (int I=0;I<Back.Num();I+=3) Swap(Back[I],Back[I+2]);
+    for (auto& N:Normals) N=-N;
+    Surface->CreateMeshSection_LinearColor(1,Data.Vertices,Back,Normals,{},{},{},false);
+    Surface->SetMaterial(1,Surface->GetMaterial(0));
 }
 ARoboCellArm::ARoboCellArm() {
     PrimaryActorTick.bCanEverTick=true;
@@ -133,11 +153,25 @@ ARoboCellArm::ARoboCellArm() {
 void ARoboCellArm::BeginPlay() {
     Super::BeginPlay();
     auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    Alert=LoadObject<USoundBase>(nullptr,TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
+    Operator=GetWorld()->SpawnActor<ARoboCellFixture>();
+    for (int Sign:{-1,1}) {
+        Operator->Shape(Cube,{-4,Sign*8.,6},{24,12,12},Graphite);
+        Operator->Shape(Cylinder,{0,Sign*8.,46},{12,12,73},Steel);
+        Operator->Shape(Cylinder,{0,Sign*18.,99},{10,10,46},Steel);
+    }
+    Operator->Shape(Cube,{0,0,104},{23,31,56},Amber);
+    Operator->Shape(Cube,{0,0,106},{24,32,5},Ivory);
+    Operator->Shape(Sphere,{0,0,145},{25,25,30},FColor(184,136,105));
+    Operator->Shape(Sphere,{0,0,156},{30,30,17},Amber);
+    Operator->Shape(Cylinder,{0,0,153},{34,32,3},Amber);
     auto* Bench=GetWorld()->SpawnActor<ARoboCellFixture>();
     const float Half=CellPosition({RoboCell::TABLE_HALF,0,0}).Y;
     const float Floor=CellPosition({0,RoboCell::FLOOR_Y,0}).Z;
-    Bench->Shape(Cube,{0,0,Floor-5},{5000,5000,10},FColor(76,93,99));
-    Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},FColor(139,157,159));
+    auto* FloorMesh=Bench->Shape(Cube,{0,0,Floor-5},{5000,5000,10},FColor(76,93,99));
+    FloorMesh->SetRenderCustomDepth(true); FloorMesh->SetCustomDepthStencilValue(201);
+    auto* Table=Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},FColor(139,157,159));
+    Table->SetRenderCustomDepth(true); Table->SetCustomDepthStencilValue(200);
     for (int X:{-1,1}) for (int Y:{-1,1})
         Bench->Shape(Cube,{X*(Half-12),Y*(Half-12),Floor*.5},{14,14,-Floor},Graphite);
     for (int Sign:{-1,1}) {
@@ -169,7 +203,35 @@ void ARoboCellArm::BeginPlay() {
 void ARoboCellArm::Tick(float Dt) { Super::Tick(Dt); Refresh(); }
 void ARoboCellArm::Refresh() {
     const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    Operator->SetActorLocation(CellPosition(S.op.pos));
+    if (S.beepSerial!=LastBeep) {
+        LastBeep=S.beepSerial;
+        if (Alert) UGameplayStatics::PlaySound2D(this,Alert,.35f);
+    }
+    if (S.set.safetyEnabled) {
+        const bool Flash=(int(GetWorld()->GetTimeSeconds()*4)%2)==0;
+        const auto Color=S.zoneBreached?(Flash?FColor::Red:FColor(130,25,16)):FColor(225,180,52);
+        const double Radius=CellPosition({S.safetyRadius,0,0}).Size();
+        for (double Z:{1.0,80.0}) {
+            DrawDebugCircle(GetWorld(),FVector(0,0,Z),Radius,64,Color,false,-1,0,S.zoneBreached?3:1,
+                FVector::ForwardVector,FVector::RightVector,false);
+        }
+    }
     const auto& P=S.pose;
+    if (S.set.axes) {
+        for (const auto& Frame:P.frame) {
+            const FVector Origin=CellPosition(Frame.translation());
+            const FColor Colors[]={FColor::Red,FColor::Green,FColor::Blue};
+            for (int I=0;I<3;++I)
+                DrawDebugLine(GetWorld(),Origin,Origin+CellPosition(Frame.column(I))*.5,Colors[I],false,-1,1,1);
+        }
+    }
+    if (S.set.bounds) {
+        for (const auto& Box:S.obstacles)
+            DrawDebugBox(GetWorld(),CellPosition(Box.c),CellPosition(Box.h).GetAbs(),FColor::Yellow,false,-1,1,1);
+        const auto Box=S.op.box();
+        DrawDebugBox(GetWorld(),CellPosition(Box.c),CellPosition(Box.h).GetAbs(),FColor::Cyan,false,-1,1,1);
+    }
     FVector Tip=CellPosition(P.tip);
     FVector Axis=CellPosition(P.frame[4].column(0)).GetSafeNormal();
     FVector Side=CellPosition(P.frame[4].column(2)).GetSafeNormal();
@@ -187,4 +249,74 @@ void ARoboCellArm::Refresh() {
         Fingers[I]->SetMaterial(0,Paint(S.arm.linkHit[2]?FColor::Red:Graphite));
     }
     for(int I=0;I<Parts.Num();++I) Parts[I]->SetActorLocation(CellPosition(S.parts[I].pos));
+}
+
+void ARoboCellArm::SetStress(bool Enabled,int Mode) {
+    for (AActor* A : StressActors) A->Destroy();
+    StressActors.Reset();
+    if (!Enabled) return;
+    const auto& Data=Gasket(GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().set.sierpinskiDepth);
+    if (!StressMesh) {
+        FMeshDescription Description;
+        FStaticMeshAttributes(Description).Register();
+        FMeshDescriptionBuilder Builder;
+        Builder.SetMeshDescription(&Description);
+        Builder.SetNumUVLayers(1);
+        const auto Group=Builder.AppendPolygonGroup(TEXT("Gasket"));
+        TArray<FVertexInstanceID> Corners;
+        for (int I=0;I<Data.Vertices.Num();++I) {
+            auto Corner=Builder.AppendInstance(Builder.AppendVertex(Data.Vertices[I]));
+            Builder.SetInstanceNormal(Corner,Data.Normals[I]);
+            Builder.SetInstanceUV(Corner,FVector2D::ZeroVector);
+            Corners.Add(Corner);
+        }
+        for(int I=0;I<Data.Indices.Num();I+=3)
+            Builder.AppendTriangle(Corners[Data.Indices[I]],Corners[Data.Indices[I+1]],Corners[Data.Indices[I+2]],Group);
+        StressMesh=NewObject<UStaticMesh>(this);
+        StressMesh->GetStaticMaterials().Add(FStaticMaterial(Paint(Amber),TEXT("Gasket")));
+        UStaticMesh::FBuildMeshDescriptionsParams Params;
+        Params.bFastBuild=true; Params.bMarkPackageDirty=false; Params.bCommitMeshDescription=false;
+        StressMesh->BuildFromMeshDescriptions({&Description},Params);
+    }
+    auto* Batch=GetWorld()->SpawnActor<ARoboCellFixture>();
+    StressActors.Add(Batch);
+    UInstancedStaticMeshComponent* Instances=nullptr;
+    if (Mode==1) {
+        Instances=NewObject<UInstancedStaticMeshComponent>(Batch);
+        Batch->AddInstanceComponent(Instances);
+        Instances->SetupAttachment(Batch->GetRootComponent());
+        Instances->SetStaticMesh(StressMesh);
+        Instances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Instances->RegisterComponent();
+    }
+    TArray<FVector> Vertices,Normals;
+    TArray<int32> Indices;
+    for(int X=-7;X<=7;++X) for(int Z=-7;Z<=7;++Z) {
+        FVector Position=CellPosition({X*1.4f,RoboCell::FLOOR_Y+.01f,Z*1.4f});
+        if (Mode==0) {
+            auto* A=GetWorld()->SpawnActor<ARoboCellFixture>();
+            StressActors.Add(A);
+            auto* Mesh=NewObject<UStaticMeshComponent>(A);
+            A->AddInstanceComponent(Mesh);
+            Mesh->SetupAttachment(A->GetRootComponent());
+            Mesh->SetStaticMesh(StressMesh);
+            Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Mesh->SetRelativeLocation(Position);
+            Mesh->RegisterComponent();
+        } else if (Instances) Instances->AddInstance(FTransform(Position));
+        else {
+            int Base=Vertices.Num();
+            for(auto V:Data.Vertices) Vertices.Add(V+Position);
+            Normals.Append(Data.Normals);
+            for(int I:Data.Indices) Indices.Add(Base+I);
+        }
+    }
+    if (Mode==2) {
+        auto* Mesh=NewObject<UProceduralMeshComponent>(Batch);
+        Batch->AddInstanceComponent(Mesh);
+        Mesh->SetupAttachment(Batch->GetRootComponent());
+        Mesh->RegisterComponent();
+        Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,{},{},{},false);
+        Mesh->SetMaterial(0,Paint(Amber));
+    }
 }

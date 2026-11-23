@@ -22,3 +22,7 @@ Build.bat and RunUAT.bat exist. GenerateProjectFiles.bat is absent from Engine/B
 ## Phase 3 verification
 
 WorldSubsystem.h exposes UTickableWorldSubsystem. EnhancedInputComponent.h and InputMappingContext.h support action binding with a payload and MapKey. UnrealClient.h provides the filename overload of RequestScreenshot and the completion delegate. AutomationEditorCommon.cpp defines the Play-In-Editor start and end latent commands.
+
+## Phase 4 rendering and inspection
+
+UE 5.8.4 GameViewportClient.cpp derives wireframe from ViewModeIndex for each view family. SetViewMode selects the wireframe mode. HUD.h defaults DrawTexture to translucent blending. Scene-capture overlays require opaque blending to display the RGB channels independently of render-target alpha. CameraTypes.h exposes FMinimalViewInfo::PerspectiveNearClipPlane in centimetres. The Classic near plane starts at 5 cm and changes in 25 cm increments.

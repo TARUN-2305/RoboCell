@@ -4,7 +4,7 @@
 #include "RoboCell/Frames.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { Mode, Auto, Select, Step, Grip, Elbow, Target, Reset };
+enum class ECellAction { Mode, Auto, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;

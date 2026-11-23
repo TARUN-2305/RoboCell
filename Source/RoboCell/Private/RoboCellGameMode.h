@@ -2,7 +2,17 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/HUD.h"
+#include "Camera/CameraActor.h"
+#include "RoboCell/raster/MiniMap.h"
 #include "RoboCellGameMode.generated.h"
+
+UCLASS()
+class ARoboCellCamera : public ACameraActor {
+    GENERATED_BODY()
+public:
+    float NearCm=5.f;
+    virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+};
 
 UCLASS()
 class ARoboCellGameMode : public AGameModeBase {
@@ -19,13 +29,17 @@ public:
     virtual void BeginPlay() override;
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float Dt) override;
+    bool Lighting=true, LabVisible=false, TwoSided=false, Stress=false, Stereo=false;
+    int RenderMode=0, StressMode=0;
+    UPROPERTY() TArray<TObjectPtr<class USceneCaptureComponent2D>> Eyes;
+    void UpdateStereo();
     int CameraMode=0;
 private:
     void Press(FName Action);
     void UpdateView();
     void Capture();
     void CheckWorld();
-    UPROPERTY() TObjectPtr<class ACameraActor> CellCamera;
+    UPROPERTY() TObjectPtr<ARoboCellCamera> CellCamera;
     UPROPERTY() TObjectPtr<class UInputMappingContext> Context;
     FString Shot;
     FVector Focus{0,0,32};
@@ -41,4 +55,11 @@ class ARoboCellHUD : public AHUD {
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+private:
+    void DrawLab(const RoboCell::App& State);
+    UPROPERTY() TObjectPtr<UTexture2D> MapTexture;
+    RoboCell::Canvas MapPixels;
+    RoboCell::ClipStats MapCounts;
+    uint32 MapHash=0;
+    float NextMapTime=0;
 };

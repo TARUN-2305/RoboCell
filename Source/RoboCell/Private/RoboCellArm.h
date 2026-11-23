@@ -29,6 +29,9 @@ class ARoboCellPart : public ARoboCellFixture {
 public:
     int Index=0;
     void Build(int PartIndex);
+    void SetTwoSided(bool Enabled);
+private:
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> Surface;
 };
 UCLASS()
 class ARoboCellArm : public ARoboCellFixture {
@@ -38,10 +41,18 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     void Refresh();
+    void SetStress(bool Enabled,int Mode);
+private:
+    UPROPERTY() TArray<TObjectPtr<AActor>> StressActors;
+    UPROPERTY() TObjectPtr<UStaticMesh> StressMesh;
+public:
 private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Links;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Joints;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Fingers;
+    UPROPERTY() TObjectPtr<ARoboCellFixture> Operator;
+    UPROPERTY() TObjectPtr<class USoundBase> Alert;
+    unsigned LastBeep=0;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> PalmBar;
     UPROPERTY() TArray<TObjectPtr<ARoboCellPart>> Parts;
 };
