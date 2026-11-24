@@ -1,5 +1,7 @@
 #include "RoboCellGameMode.h"
 #include "RoboCellArm.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "RoboCell/arm/PoseDiagnostics.h"
 #include "RoboCellSimSubsystem.h"
 #include "Camera/CameraActor.h"
@@ -70,6 +72,12 @@ void ARoboCellPlayerController::SetupInputComponent() {
     Map(TEXT("Lab"),EKeys::F1); Map(TEXT("Lab"),EKeys::H);
     Map(TEXT("AutoElbow"),EKeys::F7); Map(TEXT("PoseWarnings"),EKeys::F8);
     Map(TEXT("Swept"),EKeys::Six); Map(TEXT("Self"),EKeys::Seven); Map(TEXT("Registry"),EKeys::Eight);
+    Map(TEXT("Emergency"),EKeys::End); Map(TEXT("ReleaseStop"),EKeys::Home);
+    Map(TEXT("Acknowledge"),EKeys::Insert); Map(TEXT("Resume"),EKeys::Enter);
+    Map(TEXT("TwoTier"),EKeys::F10); Map(TEXT("Interlocks"),EKeys::F11);
+    Map(TEXT("Door"),EKeys::Semicolon); Map(TEXT("LogEvents"),EKeys::Apostrophe); Map(TEXT("Bypass"),EKeys::Backslash);
+    Map(TEXT("Traffic"),EKeys::Zero);
+    Map(TEXT("Feedback"),EKeys::Nine);
     Map(TEXT("Profile"),EKeys::F6);
     Map(TEXT("ConfiguredLimits"),EKeys::F4);
     Map(TEXT("LineAlgorithm"),EKeys::F2); Map(TEXT("ClipAlgorithm"),EKeys::F3);
@@ -107,6 +115,20 @@ void ARoboCellPlayerController::BeginPlay() {
     if (!Shot.IsEmpty()) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->FrozenForCapture=true;
+        if (FParse::Param(Cmd,TEXT("GuardStation")) || FParse::Param(Cmd,TEXT("Traffic"))) {
+            Press("LogEvents"); Press("TwoTier"); Press("Interlocks");
+            if (FParse::Param(Cmd,TEXT("Traffic"))) { Press("Traffic"); Press("Traffic"); Press("Traffic"); }
+            else { Press("Emergency"); Press("ReleaseStop"); }
+            Sim->Advance(1);
+            LabVisible=false;
+            if (FParse::Param(Cmd,TEXT("GuardStation"))) {
+                Focus=CellPosition({5.5f,-.6f,2.f});
+                Distance=380; Yaw=155; Pitch=15;
+            } else {
+                Focus=CellPosition({1.f,-1.f,-1.5f});
+                Distance=1550; Yaw=-70; Pitch=43;
+            }
+        }
         if (FParse::Param(Cmd,TEXT("Motion"))) {
             Press("ConfiguredLimits"); Press("Profile");
             Sim->Queue({ECellAction::Speed,60});
@@ -193,6 +215,21 @@ void ARoboCellPlayerController::Press(FName K) {
     else if (LabVisible && K=="Swept") Sim->Queue({ECellAction::Swept});
     else if (LabVisible && K=="Self") Sim->Queue({ECellAction::Self});
     else if (LabVisible && K=="Registry") Sim->Queue({ECellAction::Registry});
+    else if (K=="Emergency") Sim->Queue({ECellAction::Emergency});
+    else if (K=="ReleaseStop") Sim->Queue({ECellAction::ReleaseStop});
+    else if (K=="Acknowledge") Sim->Queue({ECellAction::Acknowledge});
+    else if (K=="Resume") Sim->Queue({ECellAction::Resume});
+    else if (LabVisible && K=="Door") Sim->Queue({ECellAction::Door});
+    else if (LabVisible && K=="TwoTier") Sim->Queue({ECellAction::TwoTier});
+    else if (LabVisible && K=="Interlocks") Sim->Queue({ECellAction::Interlocks});
+    else if (LabVisible && K=="LogEvents") Sim->Queue({ECellAction::LogEvents});
+    else if (LabVisible && K=="Bypass") Sim->Queue({ECellAction::Bypass});
+    else if (LabVisible && K=="Traffic") Sim->Queue({ECellAction::Traffic});
+    else if (LabVisible && K=="Feedback") {
+        FeedbackEnabled=!FeedbackEnabled;
+        if (FeedbackEnabled && !ContactBurst)
+            ContactBurst=LoadObject<UNiagaraSystem>(nullptr,TEXT("/Game/RoboCell/VFX/NS_ContactBurst.NS_ContactBurst"));
+    }
     else if (K=="AutoElbow") Sim->Queue({ECellAction::AutoElbow});
     else if (K=="PoseWarnings") Sim->Queue({ECellAction::PoseWarnings});
     else if (K=="Profile") Sim->Queue({ECellAction::Profile});
@@ -227,9 +264,22 @@ void ARoboCellPlayerController::Press(FName K) {
     else if (K=="Reset") Sim->Queue({ECellAction::Reset});
     else if (K=="More" || K=="Less") Sim->Queue({ECellAction::Step,K=="More"?1:-1});
     else if (K=="Next" || K=="Previous") Sim->Queue({ECellAction::Select,S.arm.selectedJoint+(K=="Next"?1:-1)});
-    else if (K=="Pick" && S.arm.mode==RoboCell::MODE_IK) {
+    else if (K=="Pick") {
         FHitResult Hit;
         if (GetHitResultUnderCursorByChannel(UEngineTypes::ConvertToTraceType(ECC_Visibility),true,Hit)) {
+            const auto* Component=Hit.GetComponent();
+            if (Component && !Component->ComponentTags.IsEmpty()) {
+                const FName Action=Component->ComponentTags[0];
+                if (Action=="Emergency" || Action=="Acknowledge" || Action=="Resume" || Action=="Door") {
+                    const auto Location=CorePosition(Hit.ImpactPoint);
+                    if (FMath::Square(Location.x-S.op.pos.x)+FMath::Square(Location.z-S.op.pos.z)<=4.f) {
+                        if (Action=="Emergency" && S.guards.emergency==RoboCell::StopStage::Pressed) Press("ReleaseStop");
+                        else Press(Action);
+                    }
+                    return;
+                }
+            }
+            if (S.arm.mode!=RoboCell::MODE_IK) return;
             auto P=CorePosition(Hit.ImpactPoint);
             if (auto* Part=Cast<ARoboCellPart>(Hit.GetActor())) {
                 P=partGraspPoint(S.parts[Part->Index]); P.y+=.02f;
@@ -265,6 +315,8 @@ void ARoboCellPlayerController::UpdateView() {
         Eye=Focus+FRotator(Pitch,Yaw,0).Vector()*Distance;
         Rotation=(Focus-Eye).Rotation();
     }
+    if (FeedbackEnabled && PulseRemaining>0)
+        Eye.Z+=ContactNudgeCm*FMath::Sin(PI*PulseRemaining/ContactPulseSeconds);
     CellCamera->SetActorLocationAndRotation(Eye,Rotation);
     if (Stereo) UpdateStereo();
 }
@@ -291,9 +343,26 @@ void ARoboCellPlayerController::UpdateStereo() {
         Eye->FOVAngle=CellCamera->GetCameraComponent()->FieldOfView;
     }
 }
+void ARoboCellPlayerController::UpdateContactFeedback(float Dt) {
+    const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    const bool Contact=S.force.smooth>=ContactThresholdN || S.arm.colliding;
+    PulseRemaining=FMath::Max(0.f,PulseRemaining-Dt);
+    if (FeedbackEnabled && Contact && !WasInContact) {
+        ++ContactPulses;
+        PulseRemaining=ContactPulseSeconds;
+        if (FApp::CanEverRender()) {
+            const float Strength=FMath::Clamp(S.force.smooth/S.force.maxForce(),.2f,1.f);
+            PlayDynamicForceFeedback(Strength,ContactPulseSeconds,true,true,true,true);
+            if (ContactBurst) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this,ContactBurst,CellPosition(S.pose.tip),
+                FRotator::ZeroRotator,FVector(.08f));
+        }
+    }
+    WasInContact=FeedbackEnabled && Contact;
+}
 void ARoboCellPlayerController::PlayerTick(float Dt) {
     Super::PlayerTick(Dt);
     if (!CellCamera) return;
+    UpdateContactFeedback(Dt);
     if (LabVisible && IsInputKeyDown(EKeys::LeftMouseButton)) UpdateSpeedSlider();
     if (IsInputKeyDown(EKeys::RightMouseButton)) {
         float X,Y; GetInputMouseDelta(X,Y);
@@ -309,7 +378,7 @@ void ARoboCellPlayerController::Capture() {
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
 #endif
-    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("Motion")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
+    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("EnhancedShot")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
     IFileManager::Get().MakeDirectory(*Dir,true);
     FString File=Dir/(FPaths::GetBaseFilename(Shot)+TEXT(".png"));
     ShotRequested=true;
@@ -408,7 +477,21 @@ void ARoboCellPlayerController::CheckWorld() {
     const bool Registered=S.sweptCollision && S.selfCollision && S.registeredBoxes.size()==1 &&
         armPoseCollides(S,S.arm.theta,Hits,&Reason);
     Obstacle->Destroy(); Sim->Advance(1);
-    const bool Motion=Registered && S.registeredBoxes.empty() && Assist && !S.arm.autoElbow && Speed && ClassicTicks>0 && TrapezoidTicks>0 && SCurveTicks>0 &&
+    Press("Feedback"); Press("Reset"); Sim->Advance(1); UpdateContactFeedback(0);
+    Press("J2"); for (int I=0;I<14;++I) Press("Less"); Sim->Advance(60);
+    UpdateContactFeedback(1.f/60); UpdateContactFeedback(1.f/60);
+    const bool Feedback=ContactBurst!=nullptr && ContactPulses==1 && PulseRemaining>0;
+    Press("TwoTier"); Press("Interlocks"); Press("LogEvents"); Sim->Advance(1);
+    Press("Emergency"); Sim->Advance(1); Press("Resume"); Sim->Advance(1);
+    bool GuardCheck=S.arm.halted && S.guards.emergency==StopStage::Pressed;
+    Press("ReleaseStop"); Press("Acknowledge"); Press("Resume"); Sim->Advance(1);
+    GuardCheck=GuardCheck && !S.arm.halted && !S.guards.events.empty();
+    Press("Door"); Sim->Advance(1); GuardCheck=GuardCheck && S.arm.halted;
+    Press("Door"); Sim->Advance(1);
+    Sim->Queue({ECellAction::OperatorMove,0,{-1.5f,0,-3.5f}}); Sim->Advance(1);
+    GuardCheck=GuardCheck && S.guards.curtainBroken && S.arm.halted;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_GUARDS_CHECK reset_door_curtain=%d"),GuardCheck);
+    const bool Motion=GuardCheck && Feedback && Registered && S.registeredBoxes.empty() && Assist && !S.arm.autoElbow && Speed && ClassicTicks>0 && TrapezoidTicks>0 && SCurveTicks>0 &&
         TrapezoidTicks<=ClassicTicks*1.5 && SCurveTicks<=ClassicTicks*1.5;
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_MOTION_CHECK pass=%d classic=%d trapezoid=%d scurve=%d"),Motion,ClassicTicks,TrapezoidTicks,SCurveTicks);
     FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach && LimitSwitch && Motion)?0:1);
@@ -462,6 +545,15 @@ void ARoboCellHUD::DrawHUD() {
     DrawRect(FLinearColor(.016f,.031f,.036f,.9f),X,18,192,83);
     DrawText(S.arm.halted?TEXT("SAFETY STOP"):S.set.safetyEnabled?TEXT("ZONE CLEAR"):TEXT("ZONE DISABLED"),
         S.arm.halted?FLinearColor(1,.35f,.25f):Ink,X+12,26);
+    if (S.guards.twoTier || S.guards.interlocks || S.guards.logging || S.guards.emergency!=RoboCell::StopStage::Ready) {
+        const TCHAR* Signals[]={TEXT("Run"),TEXT("Slow"),TEXT("Stop"),TEXT("Acknowledge")};
+        DrawRect(FLinearColor(.016f,.031f,.036f,.94f),X,103,192,54);
+        DrawText(FString::Printf(TEXT("Stack light   %s"),Signals[int(S.guards.light)]),Ink,X+12,108);
+        if (!S.guards.events.empty()) {
+            const auto& Event=S.guards.events.back();
+            DrawText(FString::Printf(TEXT("%.1fs  %s"),Event.tick/60.,UTF8_TO_TCHAR(RoboCell::safetyEventName(Event.event))),Ink,X+12,131);
+        }
+    }
     DrawText(FString::Printf(TEXT("Contact  %.1f N"),S.force.smooth),Ink,X+12,49);
     DrawRect(FLinearColor(.2f,.24f,.25f),X+12,77,168,8);
     float RGB[3]; RoboCell::forceColour(S.force,RGB);

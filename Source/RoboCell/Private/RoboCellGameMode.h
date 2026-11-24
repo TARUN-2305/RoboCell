@@ -37,6 +37,14 @@ public:
 private:
     void Press(FName Action);
     bool UpdateSpeedSlider();
+    void UpdateContactFeedback(float Dt);
+    UPROPERTY(Config) float ContactThresholdN=1.f;
+    UPROPERTY(Config) float ContactPulseSeconds=.15f;
+    UPROPERTY(Config) float ContactNudgeCm=1.5f;
+    UPROPERTY() TObjectPtr<class UNiagaraSystem> ContactBurst;
+    bool FeedbackEnabled=false, WasInContact=false;
+    float PulseRemaining=0;
+    int ContactPulses=0;
     void UpdateView();
     void Capture();
     void CheckWorld();

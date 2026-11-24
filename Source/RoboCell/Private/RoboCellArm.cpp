@@ -150,21 +150,25 @@ void ARoboCellPart::SetTwoSided(bool Enabled) {
 ARoboCellArm::ARoboCellArm() {
     PrimaryActorTick.bCanEverTick=true;
 }
+ARoboCellFixture* ARoboCellArm::SpawnWorker() {
+    auto* Worker=GetWorld()->SpawnActor<ARoboCellFixture>();
+    for (int Sign:{-1,1}) {
+        Worker->Shape(Cube,{-4,Sign*8.,6},{24,12,12},Graphite);
+        Worker->Shape(Cylinder,{0,Sign*8.,46},{12,12,73},Steel);
+        Worker->Shape(Cylinder,{0,Sign*18.,99},{10,10,46},Steel);
+    }
+    Worker->Shape(Cube,{0,0,104},{23,31,56},Amber);
+    Worker->Shape(Cube,{0,0,106},{24,32,5},Ivory);
+    Worker->Shape(Sphere,{0,0,145},{25,25,30},FColor(184,136,105));
+    Worker->Shape(Sphere,{0,0,156},{30,30,17},Amber);
+    Worker->Shape(Cylinder,{0,0,153},{34,32,3},Amber);
+    return Worker;
+}
 void ARoboCellArm::BeginPlay() {
     Super::BeginPlay();
     auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
     Alert=LoadObject<USoundBase>(nullptr,TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
-    Operator=GetWorld()->SpawnActor<ARoboCellFixture>();
-    for (int Sign:{-1,1}) {
-        Operator->Shape(Cube,{-4,Sign*8.,6},{24,12,12},Graphite);
-        Operator->Shape(Cylinder,{0,Sign*8.,46},{12,12,73},Steel);
-        Operator->Shape(Cylinder,{0,Sign*18.,99},{10,10,46},Steel);
-    }
-    Operator->Shape(Cube,{0,0,104},{23,31,56},Amber);
-    Operator->Shape(Cube,{0,0,106},{24,32,5},Ivory);
-    Operator->Shape(Sphere,{0,0,145},{25,25,30},FColor(184,136,105));
-    Operator->Shape(Sphere,{0,0,156},{30,30,17},Amber);
-    Operator->Shape(Cylinder,{0,0,153},{34,32,3},Amber);
+    Operator=SpawnWorker();
     auto* Bench=GetWorld()->SpawnActor<ARoboCellFixture>();
     const float Half=CellPosition({RoboCell::TABLE_HALF,0,0}).Y;
     const float Floor=CellPosition({0,RoboCell::FLOOR_Y,0}).Z;
@@ -201,8 +205,74 @@ void ARoboCellArm::BeginPlay() {
     Refresh();
 }
 void ARoboCellArm::Tick(float Dt) { Super::Tick(Dt); Refresh(); }
+void ARoboCellArm::RefreshGuards(const RoboCell::App& S) {
+    const auto& G=S.guards;
+    const bool Visible=G.twoTier || G.interlocks || G.logging || G.bypass || G.emergency!=RoboCell::StopStage::Ready;
+    if (!Visible && !GuardStation) return;
+    if (!GuardStation) {
+        GuardStation=GetWorld()->SpawnActor<ARoboCellFixture>();
+        const FVector Panel=CellPosition({5.5f,RoboCell::FLOOR_Y,2});
+        GuardStation->Shape(Cube,Panel+FVector(0,0,59),{18,68,118},Steel);
+        auto Button=[&](FName Action,float Y,FColor Color) {
+            auto* Control=GuardStation->Shape(Sphere,Panel+FVector(-11,Y,103),{14,14,14},Color);
+            Control->ComponentTags.Add(Action);
+        };
+        Button(TEXT("Emergency"),-19,FColor::Red);
+        Button(TEXT("Acknowledge"),0,FColor::Blue);
+        Button(TEXT("Resume"),19,FColor::Green);
+        for (int I=0;I<4;++I)
+            StackLamps.Add(GuardStation->Shape(Cylinder,Panel+FVector(0,21,127+I*9),{13,13,8},Graphite));
+        const FVector Door=CellPosition({-4.8f,RoboCell::FLOOR_Y,-1.5f});
+        for (int Sign:{-1,1})
+            GuardStation->Shape(Cube,Door+FVector(Sign*36.,0,67),{6,8,134},Amber);
+        GatePanel=GuardStation->Shape(Cube,Door+FVector(0,0,68),{65,4,82},Steel);
+        GatePanel->ComponentTags.Add(TEXT("Door"));
+    }
+    GuardStation->SetActorHiddenInGame(!Visible);
+    GuardStation->SetActorEnableCollision(Visible);
+    if (!Visible) return;
+    const FColor Colors[]={FColor::Green,FColor::Yellow,FColor::Red,FColor::Blue};
+    for (int I=0;I<StackLamps.Num();++I)
+        StackLamps[I]->SetMaterial(0,Paint(I==int(G.light)?Colors[I]:Graphite));
+    GatePanel->SetRelativeRotation(FRotator(0,G.doorOpen?85:0,0));
+    if (G.interlocks) {
+        const auto& Box=S.curtainVolume;
+        for (int I=0;I<6;++I) {
+            auto Center=Box.c;
+            Center.y+=Box.h.y*(I/2.5f-1);
+            const auto Half=RoboCell::Vec3(0,0,Box.h.z);
+            DrawDebugLine(GetWorld(),CellPosition(Center-Half),CellPosition(Center+Half),
+                G.curtainBroken?FColor::Red:FColor::Cyan,false,-1,0,1);
+        }
+    }
+    if (G.twoTier)
+        DrawDebugCircle(GetWorld(),FVector(0,0,1),CellPosition({S.safetyRadius+G.outerMargin,0,0}).Size(),
+            80,FColor::Yellow,false,-1,0,2,FVector::ForwardVector,FVector::RightVector,false);
+}
 void ARoboCellArm::Refresh() {
     const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    RefreshGuards(S);
+    while (Workers.Num()<S.traffic.workers) Workers.Add(SpawnWorker());
+    while (Workers.Num()>S.traffic.workers) Workers.Pop()->Destroy();
+    for (int I=0;I<Workers.Num();++I) Workers[I]->SetActorLocation(CellPosition(S.traffic.positions[I]));
+    if (S.traffic.workers>0 && !Forklift) {
+        Forklift=GetWorld()->SpawnActor<ARoboCellFixture>();
+        Forklift->Shape(Cube,{0,0,40},{105,65,42},Amber);
+        Forklift->Shape(Cube,{-25,0,67},{28,38,22},Graphite);
+        for (int Sign:{-1,1}) {
+            Forklift->Shape(Cube,{46,Sign*21.,64},{8,7,110},Graphite);
+            Forklift->Shape(Cube,{79,Sign*21.,15},{66,8,5},Steel);
+            for (int End:{-1,1}) {
+                auto* Wheel=Forklift->Shape(Cylinder,{End*34.,Sign*31.,16},{32,32,11},Graphite);
+                Wheel->SetRelativeRotation(FRotator(0,0,90));
+            }
+        }
+    }
+    if (Forklift) {
+        Forklift->SetActorHiddenInGame(S.traffic.workers==0);
+        Forklift->SetActorEnableCollision(S.traffic.workers>0);
+        Forklift->SetActorLocationAndRotation(CellPosition(S.traffic.forklift),CellPosition(S.traffic.forkliftDirection).Rotation());
+    }
     Operator->SetActorLocation(CellPosition(S.op.pos));
     if (S.beepSerial!=LastBeep) {
         LastBeep=S.beepSerial;

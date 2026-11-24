@@ -15,7 +15,7 @@ $labFlags=[ordered]@{
     Lab_Merged=@('-Stress','-Submission=2')
 }
 $cellCameras=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam')
-$marks=if ($Motion) { 'Motion_Profile' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
+$marks=if ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
 if (!$Camera) { $Camera=@($marks) }
 $gate=if ($Motion) { 'GATE-05' } elseif ($Lab) { 'GATE-04' } else { 'GATE-03' }
 foreach ($mark in $Camera) {
@@ -25,7 +25,12 @@ foreach ($mark in $Camera) {
     $argsForShot=@($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$mark","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
     if ($mark -eq 'Gripper_Cam') { $argsForShot+=@('-Auto','-Sim=0.75') }
     if ($Lab) { $argsForShot+=@('-Lab')+$labFlags[$mark] }
-    if ($Motion) { $argsForShot+=@('-Lab','-Motion','-Auto','-Sim=0.75') }
+    if ($Motion) {
+        $argsForShot+=@('-Lab','-EnhancedShot')
+        if ($mark -eq 'Motion_Profile') { $argsForShot+=@('-Motion','-Auto','-Sim=0.75') }
+        if ($mark -eq 'Guard_Station') { $argsForShot+='-GuardStation' }
+        if ($mark -eq 'Worker_Traffic') { $argsForShot+=@('-Traffic','-Sim=4.0') }
+    }
     Invoke-Checked $Editor $argsForShot
     $png=Get-Item -LiteralPath $output
     if ($png.Length -lt 1000 -or $png.LastWriteTimeUtc -lt $start) { throw "No fresh screenshot for $mark" }

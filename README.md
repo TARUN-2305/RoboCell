@@ -22,3 +22,7 @@ During a sort, walk the operator with **I/J/K/L** or press **O** to start patrol
 
 In the Lab, **F4** toggles configured joint limits while the arm is idle. **F6** cycles bounded trapezoidal, S-curve and smoothstep moves, then restores Classic motion. Drag the speed slider to set 10–100 percent with a bounded profile. **F7** enables automatic elbow selection and **E** returns to manual elbow selection. **F8** toggles near-limit and singularity warnings.
 With the Lab open, **6** toggles swept collision checks, **7** toggles non-adjacent link self-collision, and **8** includes scene actors tagged RoboCell.Obstacle in collision checks.
+
+The Lab also supports **9** for contact feedback and **0** to cycle between zero and three additional workers. A forklift follows the vehicle aisle while traffic is active. **F10** enables a slow zone around the stop zone. **F11** enables the light curtain and door interlock. The semicolon key operates the door, the apostrophe toggles the event log, and backslash operates the simulated bypass.
+
+Press **End** to latch the simulated E-stop. Once the guarded area is clear, use **Home** to release it, **Insert** to acknowledge and **Enter** to resume. The red, blue and green station buttons also accept clicks when the operator is within reach. The HUD shows the most recent logged event and its simulation time.

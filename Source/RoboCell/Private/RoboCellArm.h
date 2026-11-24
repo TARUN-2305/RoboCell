@@ -50,6 +50,13 @@ private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Links;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Joints;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Fingers;
+    ARoboCellFixture* SpawnWorker();
+    UPROPERTY() TArray<TObjectPtr<ARoboCellFixture>> Workers;
+    UPROPERTY() TObjectPtr<ARoboCellFixture> Forklift;
+    void RefreshGuards(const RoboCell::App& State);
+    UPROPERTY() TObjectPtr<ARoboCellFixture> GuardStation;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> GatePanel;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> StackLamps;
     UPROPERTY() TObjectPtr<ARoboCellFixture> Operator;
     UPROPERTY() TObjectPtr<class USoundBase> Alert;
     unsigned LastBeep=0;

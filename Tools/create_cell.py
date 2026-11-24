@@ -21,4 +21,12 @@ if not unreal.EditorAssetLibrary.does_asset_exist(config_path):
     )
     if not asset or not unreal.EditorAssetLibrary.save_loaded_asset(asset):
         raise RuntimeError(f"Could not create {config_path}")
+spark_path = "/Game/RoboCell/VFX/NS_ContactBurst"
+if not unreal.EditorAssetLibrary.does_asset_exist(spark_path):
+    source = "/Niagara/DefaultAssets/Templates/Systems/RadialBurst"
+    template = unreal.load_object(None, f"{source}.RadialBurst")
+    if not template or not unreal.EditorAssetLibrary.duplicate_loaded_asset(template, spark_path):
+        raise RuntimeError(f"Could not generate {spark_path} from {source}")
+    if not unreal.EditorAssetLibrary.save_asset(spark_path):
+        raise RuntimeError(f"Could not save {spark_path}")
 unreal.log("ROBOCELL_TEST_CELL_OPEN")

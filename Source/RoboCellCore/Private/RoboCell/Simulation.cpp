@@ -50,6 +50,10 @@ bool armPoseCollides(const App& a, const float th[J_COUNT], bool hits[3], std::s
             if (capsuleVsAABB(caps[l], a.obstacles[i])) report(l, "an obstacle pillar");
         for (size_t i = 0; i < a.bins.size(); ++i)
             if (capsuleVsAABB(caps[l], binBox(a.bins[i]))) report(l, "a bin");
+        for (int n=0;n<a.traffic.workers;++n) {
+            Operator worker; worker.pos=a.traffic.positions[n];
+            if (capsuleVsAABB(caps[l],worker.box())) report(l,"a worker");
+        }
         if (capsuleVsAABB(caps[l], a.op.box())) report(l, "the OPERATOR");
     }
     // Table / floor: joints may not go through the surface.
@@ -169,17 +173,34 @@ void updateSimulation(App& a, float dt) {
         a.op.pos = lerp(P0, P1, a.op.patrolT);
     }
 
+    a.traffic.advance(dt);
     // ---- safety zone
     a.zoneBreached = circleXZvsAABB(0, 0, a.safetyRadius, a.op.box());
     bool halt = a.set.safetyEnabled && a.zoneBreached;
-    if (halt && !a.arm.halted) { a.showMessage("SAFETY STOP: operator inside the safety zone"); a.playBeep(); }
+    const bool enhanced=a.traffic.workers>0 || a.guards.twoTier || a.guards.interlocks || a.guards.logging ||
+        a.guards.bypass || a.guards.emergency!=StopStage::Ready;
+    if (enhanced) {
+        bool curtain=aabbVsAABB(a.op.box(),a.curtainVolume);
+        float distance=zoneDistance(a.op.box());
+        for (int i=0;i<a.traffic.workers;++i) {
+            Operator worker;
+            worker.pos=a.traffic.positions[i];
+            distance=std::min(distance,zoneDistance(worker.box()));
+            curtain|=aabbVsAABB(worker.box(),a.curtainVolume);
+        }
+        a.guards.update(distance,a.safetyRadius,a.set.safetyEnabled,curtain);
+        a.zoneBreached=a.guards.breach;
+        halt=a.guards.stop;
+    }
+    if (enhanced && halt && !a.arm.halted) { a.showMessage("Workcell safety stop"); a.playBeep(); }
+    else if (halt && !a.arm.halted) { a.showMessage("SAFETY STOP: operator inside the safety zone"); a.playBeep(); }
     if (!halt && a.arm.halted) a.showMessage("Safety zone clear - resuming", 2.0f);
     a.arm.halted = halt;
 
     // ---- smooth motion, gated by collision detection
     if (!a.arm.halted && a.arm.moving) {
         float next[J_COUNT], newT;
-        if (armInterpolate(a.arm, dt, next, newT)) {
+        if (armInterpolate(a.arm, enhanced ? dt*a.guards.speed : dt, next, newT)) {
             if (tryApplyAngles(a, next)) {
                 a.arm.t = newT;
                 if (a.arm.t >= a.arm.duration) a.arm.moving = false;

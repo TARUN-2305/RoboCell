@@ -56,6 +56,20 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     auto& S=WorldState;
     auto& A=S.arm;
     switch(Cmd.Action) {
+    case ECellAction::Traffic:
+        S.traffic.workers=(S.traffic.workers+1)%4;
+        S.traffic.elapsed=0;
+        S.traffic.pace=1.f+.1f*S.traffic.workers;
+        break;
+    case ECellAction::TwoTier: S.guards.twoTier=!S.guards.twoTier; break;
+    case ECellAction::Interlocks: S.guards.interlocks=!S.guards.interlocks; break;
+    case ECellAction::Emergency: S.guards.pressEmergency(); S.showMessage("E-stop latched"); break;
+    case ECellAction::ReleaseStop: S.showMessage(S.guards.release()?"Released. Acknowledge on panel":"Clear the guarded area before release"); break;
+    case ECellAction::Acknowledge: S.showMessage(S.guards.acknowledge()?"Acknowledged. Press resume":"Release the stop in a clear cell"); break;
+    case ECellAction::Resume: S.showMessage(S.guards.resume()?"Restart authorised":"Clear the area, release and acknowledge"); break;
+    case ECellAction::Door: S.guards.setDoor(!S.guards.doorOpen); break;
+    case ECellAction::LogEvents: S.guards.logging=!S.guards.logging; break;
+    case ECellAction::Bypass: S.guards.setBypass(!S.guards.bypass); break;
     case ECellAction::Swept: S.sweptCollision=!S.sweptCollision; break;
     case ECellAction::Self: S.selfCollision=!S.selfCollision; break;
     case ECellAction::Registry:

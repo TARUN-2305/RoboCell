@@ -6,6 +6,8 @@
 #include "RoboCell/arm/Behaviour.h"
 #include "RoboCell/physics/Collision.h"
 #include "RoboCell/physics/Force.h"
+#include "RoboCell/safety/SafetyControl.h"
+#include "RoboCell/safety/Traffic.h"
 
 namespace RoboCell {
 
@@ -66,6 +68,9 @@ struct App {
     std::vector<Capsule> registeredCapsules;
     std::vector<AABB> obstacles;    // fixed pillars
     Operator op;
+    SafetyControl guards;
+    Traffic traffic;
+    AABB curtainVolume{{4.5f,-.8f,0},{.1f,1.7f,1}};
 
     Settings set;
     Behaviour fsm;

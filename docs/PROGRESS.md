@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Implement configurable Enhanced joint limits and failure reasons.
-2. Add motion profiles, speed override and diagnostic tests.
-3. Verify Classic parity and measure Enhanced sorting time against the same scenario.
+1. Verify the revised safety station and worker screenshots.
+2. Implement and test seeded conveyor delivery and colour scanning.
+3. Add placement confirmation and fault handling, then rerun Classic and Enhanced sorting.
 ## Phase 1 build attempt
 
 Created the UE descriptor, editor/game targets, three module rules and entry points, a module-load automation test, generated-map script and build/test/smoke/package wrappers. L_TestCell creation, editor automation, packaging and gameplay smoke remain unverified. The current smoke wrapper is the Phase 1 editor-map check.
@@ -47,3 +47,7 @@ Tools/ci_local.ps1 exited 0. Report Saved/Automation/d78ab33a-66ba-4d8a-9ffc-ba3
 Created the Enhanced arm configuration DataAsset through the Unreal editor API. F4 selects configured joint travel in the Lab. The headless world check toggled the setting in both directions. Saved/Automation/43885561-d9b8-45a2-93b2-240af3dd6cf5/index.json recorded 12 passing tests, including rejected and clamped joint travel and restoration of Classic IK. Work on velocity and acceleration limits, three motion profiles and a speed slider is under test.
 The 14-test P1 run passed, including pose diagnostics and both elbow branches (Saved/Automation/57870d36-dff8-497c-b5d0-21f10367ad39/index.json). The headless world check sorted 9/9 with zero collisions in 2673 Classic, 2418 trapezoidal and 2812 S-curve ticks (60 Hz). P2 swept collision, self-collision and tagged obstacles are in verification.
 The 15-test run at Saved/Automation/75b3dada-2655-4d24-a78c-3ee1ea171555/index.json passed. Core checks cover a mid-path obstacle, folded wrist self-contact, degenerate capsule endpoints and registry shapes. The world smoke spawned, moved into contact with, and destroyed a tagged obstacle, then checked the registry again. The compiler emitted no module warnings. Inspected reviews/GATE-05/Motion_Profile.png: trapezoidal motion at 60%, peak 35 deg/s and 207 deg/s² during descent. The slider, matrices and mini-map remain legible at 1280 × 720. Next steps are contact feedback, two-tier zones and the latching E-stop procedure. Gate 05 remains open.
+
+## Phase 5 safety and traffic verification · 2026-11-25
+The traffic build passed 17 automation tests with zero failures in Saved/Automation/e75cd995-b2d7-427b-8b97-1613136f9d32/index.json. CellWorldCheck.log recorded reset_door_curtain=1, halt=1, resume=1, patrol=1, teach=1 and 9 sorted with zero collisions. A headless contact check verified the Niagara system asset and one feedback pulse for sustained table contact. Physical controller vibration remains unverified. The first GPU captures showed the guard buttons facing away from the camera and workers behind the Lab controls. Revised camera placement is under review.
+The revised traffic capture shows all three workers, the player operator and the forklift. The revised station capture shows the blue acknowledgement lamp, but the operator still occludes two buttons. A further station capture will move the operator to one side. After reframing, 17 tests still passed in Saved/Automation/d45ec8a2-27a1-4d31-a25a-53bd11b756ca/index.json.
