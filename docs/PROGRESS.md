@@ -16,7 +16,7 @@ Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGL
 
 ## Next three steps
 1. Commit the Phase 6 work on phase/06-environment, tag gate-06 and fast-forward main (this needs the user's go-ahead; the evidence is in the Phase 6 sections below).
-2. Start Phase 7 on phase/07-game with pure Core score rules (docs/07 scoring, at least 40 unit tests), then a UScoreRulesAsset and generated shift and lesson data.
+2. Get user sign-off on docs/12_GAME_DESIGN.md v0.2 (*Order No. 1*: toy factory, hidden-goal story, claw mode). The user answered 7 of 8 questions; Gate 07 uses the §20 default. No Phase 7 code until it is signed off. Then rewrite docs/01/03/04/07 and build the grab prototype first.
 3. Move the Core safety devices (door frame, guard station) into the generated fence line (BACKLOG). This could be done as early Phase 7 groundwork, because Safety Inspector and operator walk need the whole fenced cell.
 ## Phase 1 build attempt
 
@@ -107,3 +107,21 @@ Cleared the Phase 6 BACKLOG items that were not on the gate checklist.
   Classic (2673 ticks), replay (hash e89705dab8b47f81, 2 matches) and Chaos (3/3/3) are unchanged.
 - An earlier CI run failed on swap=0. That was a bug in the new probe, which compared both carton batches (two materials) with the first one. It was fixed before the passing run.
 - Still open (BACKLOG): moving the safety devices into the fence line, the other docs/09 static validators (the asset ledger check first), and the recommended-tier TSR and render-thread budget.
+
+## Phase 7 design discussion · 2026-11-25
+The user rejected the Sierpinski parts as the weak point (a parallel gripper cannot hold a pyramid, and the grasp is faked) and asked for a cozy, repetitive game with upgrades around the arm, with a claw-machine feel. References: Unharvest, Leaf it Alone, claw machines, and the ending of No Other Choice. Researched these plus the Project Horseshoe cozy-games report, PowerWash Simulator and Pecorella's idle-game math. Wrote docs/12_GAME_DESIGN.md, draft v0.1:
+- a shuttered toy factory that wakes up as you play;
+- claw-mode grabbing with an honest grip-quality model (no rigged odds);
+- toys and tools in place of Sierpinski parts (which stay in the Lab);
+- the existing Phase 2–5 systems revealed as an automation arc;
+- ambient, data-driven story;
+- headless pacing simulation.
+
+docs/07 now carries an under-review notice. Nothing is decided. §19 lists the eight questions for the user.
+Later the same day, the user answered (toy factory, finite with a hidden looping goal, no background earning, story from films, penalties only where the story asks, control and name left to Claude). docs/12 is now v0.2, *Order No. 1*:
+- a child's letter, Order No. 1, sits on the board from night 1 and is never a quest;
+- the arm's interrupted Program 001 ghost carries the founder's story (an old accident, which is why safety matters);
+- three acts (Night, Dawn, Day) across 20 days;
+- the ending reveals the keeper's own name on the letter and closes with a bookend shot and Program 002.
+
+Film techniques are borrowed from The Lion King, Kantara, No Other Choice, Perfect Days, Hugo, The Lunchbox, Up, Toy Story 3, Cinema Paradiso, WALL·E and Pinocchio, with no characters or plots copied. Still unsigned.

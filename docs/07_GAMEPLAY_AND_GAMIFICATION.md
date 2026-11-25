@@ -1,5 +1,7 @@
 # 07: GAMEPLAY & GAMIFICATION (Phase 7)
 
+> **Under review (2026-11-25):** the user is weighing a cozy toy-factory redesign in `docs/12_GAME_DESIGN.md` that would replace this plan. Do not start Phase 7 code from this file until the user decides (docs/12 §19).
+
 Fantasy: you are a trainee at **Meridian Works**, working up from Trainee to Cell Master by running the robot cell
 productively **and safely**. Tone: friendly, slightly humorous, never mocking. Everything below is data-driven (DataAssets) and tunable.
 
