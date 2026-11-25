@@ -2,6 +2,10 @@
 $log="$Repo/Saved/Logs/CellSmoke.log"
 Invoke-Checked $Editor @($Project,'-run=pythonscript',"-script=`"$Repo/Tools/create_cell.py`"",'-unattended','-NullRHI','-nosplash',"-abslog=$log")
 if (!(Select-String -LiteralPath $log -SimpleMatch 'ROBOCELL_TEST_CELL_OPEN' -Quiet)) { throw 'Test cell did not open' }
+# Order No. 1 DataAssets (Gate 07) from Tools/game_data.py; a no-op when the source is unchanged.
+$gameLog="$Repo/Saved/Logs/GameData.log"
+Invoke-Checked $Editor @($Project,'-run=pythonscript',"-script=`"$Repo/Tools/create_game.py`"",'-unattended','-NullRHI','-nosplash',"-abslog=$gameLog")
+if (!(Select-String -LiteralPath $gameLog -Pattern 'ROBOCELL_GAME_DATA (written|unchanged)' -Quiet)) { throw "Order No. 1 data assets were not written. See $gameLog" }
 $worldLog="$Repo/Saved/Logs/CellWorldCheck.log"
 Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-RoboCellWorldCheck','-Classic','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$worldLog")
 $expected='ROBOCELL_WORLD_CHECK manual=1 ik=1 unreachable=1 grip=1 sorted=9 views=9 bins=3 collisions=0'

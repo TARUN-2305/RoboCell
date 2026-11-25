@@ -89,6 +89,10 @@ public:
     UPROPERTY(EditAnywhere) TObjectPtr<UEnvironmentLayoutAsset> Layout;
     UPROPERTY(Transient) TMap<FName,TObjectPtr<USceneComponent>> Movers;
     int32 InstanceCount=0;
+    // Order No. 1 world changes (docs/12 §14): pin a mover at Pivot + Travel * Phase and show or hide it,
+    // instead of its ambient motion.
+    void HoldMotion(FName Motion,float Phase,bool bVisible);
 private:
+    TMap<FName,TPair<float,bool>> Holds;
     float Seconds=0;
 };

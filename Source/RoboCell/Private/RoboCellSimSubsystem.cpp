@@ -5,6 +5,7 @@
 #include "Components/CapsuleComponent.h"
 #include "TeachProgram.h"
 #include "ArmConfigAsset.h"
+#include "GameDataAssets.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/DateTime.h"
@@ -119,7 +120,25 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     const FString ProgramFile=FPaths::ProjectSavedDir()/TEXT("Programs")/(FString(UTF8_TO_TCHAR(S.teach.name.c_str()))+TEXT(".json"));
     switch(Cmd.Action) {
     // Order No. 1 grab prototype (docs/12). Claw input: Target = (x, vertical, z) stick; Value bits 0-1 roll+1, bit 2 gentle.
-    case ECellAction::Workshop: if (!S.workshop.enabled) startWorkshop(S); break;
+    case ECellAction::Workshop:
+        if (!S.workshop.enabled) {
+            // Gate 07: the game runs on the DataAssets; Core defaults only if they are missing or broken.
+            OrderNo1Data=LoadObject<UOrderNo1Data>(nullptr,UOrderNo1Data::Path);
+            RoboCell::GameData Data;
+            FString Error=TEXT("not found (run Tools/smoke.ps1)");
+            if (OrderNo1Data && OrderNo1Data->Build(Data,Error)) configureGame(S,Data);
+            else {
+                UE_LOG(LogTemp,Warning,TEXT("DA_OrderNo1 %s: using Core defaults"),*Error);
+                OrderNo1Data=nullptr;
+            }
+            startWorkshop(S);
+        }
+        break;
+    // Morning: skip the ritual. Evening: start the next day.
+    case ECellAction::NextPhase:
+        if (S.workshop.cycle.phase==DayPhase::Morning) skipRitual(S);
+        else if (S.workshop.cycle.phase==DayPhase::Evening) nextDay(S);
+        break;
     case ECellAction::Claw: setClawInput(S,Cmd.Target,(Cmd.Value&3)-1,(Cmd.Value&4)!=0); break;
     case ECellAction::ClawGrip: clawGrip(S); break;
     case ECellAction::Tool: cycleTool(S); break;

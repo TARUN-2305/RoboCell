@@ -12,11 +12,14 @@ struct PilotCommand {
     bool grip = false;
     bool switchTool = false;
     bool buy = false;
+    bool advance = false;   // skip the morning ritual, or start the next day from the evening
     Upgrade upgrade = Upgrade::RubberPads;
 };
 struct Pilot {
     int toy = -1;
-    bool shop = true;   // buy upgrades as soon as they are affordable
+    bool shop = true;         // buy upgrades as soon as they are affordable
+    bool skipRitual = true;   // false: watch the morning ritual to its end
+    bool nextDay = true;      // false: stay on the evening receipt
 };
 
 ROBOCELLCORE_API PilotCommand pilotStep(const App& a, Pilot& pilot);

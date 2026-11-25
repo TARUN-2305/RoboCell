@@ -5,7 +5,7 @@
 #include "RoboCell/game/Pilot.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { Workshop, Claw, ClawGrip, Tool, Buy, Preset, Puzzle, TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
+enum class ECellAction { Workshop, Claw, ClawGrip, Tool, Buy, NextPhase, Preset, Puzzle, TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;
@@ -33,7 +33,10 @@ public:
     void ApplyRecordedDrop(int Index,RoboCell::Vec3 Position,bool Settled);
     void Notify(const char* Message) { WorldState.showMessage(Message); }
     FString LastTelemetryFile;
+    // Order No. 1 text and tables (DA_OrderNo1); null when the asset is missing and Core defaults are in use.
+    const class UOrderNo1Data* GameData() const { return OrderNo1Data; }
 private:
+    UPROPERTY() TObjectPtr<class UOrderNo1Data> OrderNo1Data;
     UPROPERTY(Config) int CorrectPartPoints=100;
     UPROPERTY(Config) int WrongBinPenalty=150;
     UPROPERTY(Config) int ProductiveBypassBonus=50;

@@ -3,6 +3,11 @@
 #include "RoboCell/Simulation.h"
 #include "RoboCellArm.generated.h"
 
+// Morning ritual clock (docs/12 §13.3): seconds into the morning (Core), or -RitualAt=<s> in review shots; -1 outside
+// the morning. The lamp clicks on, the camera holds on the board, glides to the cell, then Program 001 plays.
+float RitualClock(const RoboCell::App& State);
+constexpr float RitualBoardHold=2.f, RitualGlideEnd=4.5f;
+
 UCLASS()
 class ARoboCellFixture : public AActor {
     GENERATED_BODY()
@@ -55,6 +60,8 @@ public:
     int ProgramGhostPeak=0;
     bool HasOrderBox() const { return OrderBox!=nullptr; }
     bool HasLetter() const { return Letter!=nullptr; }
+    int NoteCount() const { return Notes.Num(); }
+    bool LampLit() const;
 private:
     UPROPERTY() TArray<TObjectPtr<AActor>> StressActors;
     UPROPERTY() TObjectPtr<UStaticMesh> StressMesh;
@@ -89,6 +96,12 @@ private:
     void RefreshWorkshop(const RoboCell::App& State);
     UPROPERTY() TObjectPtr<ARoboCellFixture> OrderBox;
     UPROPERTY() TObjectPtr<ARoboCellFixture> Letter;
+    void RefreshDay(const RoboCell::App& State);
+    UPROPERTY() TArray<TObjectPtr<ARoboCellFixture>> Notes;
+    UPROPERTY() TObjectPtr<class ASpotLight> WorkLamp;
+    unsigned NoteSerial=~0u;
     float GhostClock=-1;
+    bool GhostArmed=false;   // re-armed every morning
+    int GhostDay=0;
     float GhostStart[RoboCell::J_COUNT]{};
 };

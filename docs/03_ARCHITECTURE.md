@@ -40,7 +40,7 @@ Module deps: `RoboCell → RoboCellCore`; `RoboCellEditor → RoboCell`. Core ha
 | `URoboCellObstacleRegistry` | Collects AABB/capsule obstacles from environment actors into Core |
 | `ARoboCellGameMode`, `ARoboCellPlayerController`, `ARoboCellPawn` (camera rig) | Framework |
 | `URoboCellGameInstance` | Settings, save/load, command-line flags (`-RoboCellShot`, `-RoboCellSmoke`) |
-| `URoboCellDaySubsystem` | Runs a day: morning ritual, orders on the board, evening truck and receipt, workbench; owns coins and unlocks through the Core economy |
+| `URoboCellDaySubsystem` | Runs a day: morning ritual, orders on the board, evening truck and receipt, workbench; owns coins and unlocks through the Core economy. *As built (Phase 7): the day cycle and beat rules are Core (`game/Day.h`, `Workshop`); the controller, HUD and arm actor present them* |
 | `URoboCellStorySubsystem` | Evaluates `UStoryBeatAsset` rows (conditions → letters, notes, notebook pages, world changes) and drives the Order No. 1 and Program 001 threads |
 | `URoboCellProgressSubsystem` | Day, unlocks, tools, sticker book and stats (persisted via `URoboCellSaveGame`) |
 | `URoboCellHappeningDirector` | Gentle, seeded happenings (jam, a rolling ball, a power flicker, a worker wanders in), replacing the old incident director |

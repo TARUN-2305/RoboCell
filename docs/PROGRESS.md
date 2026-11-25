@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). The grab prototype is playable and verified headlessly. Gate 07 needs the user's feel review and the day cycle, saves and DataAssets.
+Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). Nights 1–3 are playable, with the ritual, receipts, story notes and the dock, on DataAssets. The user accepted the grab feel. Gate 07 still needs the teach pendant, save/load with migration, and the pacing simulation.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,10 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Play-test 2: the user plays again with Shift for fine aim (play-test 1 is in reviews/GATE-07.md: "hard and cozy, right on the mark"; balls were fixed). Then decide on movement-size control (the scroll-wheel idea in BACKLOG).
-2. Move the catalogue, economy and upgrades into script-generated DataAssets; add the tool stand and soft fingers; build the day cycle (morning ritual, evening truck and receipt, workbench) for days 1–3.
-3. Save/load (`URoboCellSaveGame`, versioned with migration) and the headless 20-day pacing simulation using the Pilot; extend the grip and economy tests toward the Gate 07 bar of 40.
+1. Teach pendant front end (day 3, docs/12 §8, §12): record the claw poses just used, play them back, loop and set the speed, on today's `TeachState`. It arrives on night 3 as a story item (a beat row plus a world change).
+2. Save/load (`URoboCellSaveGame`, versioned with migration), saved at each morning and on quit. Includes naming the badge and the arm on night 1. Extend the smoke bot to save, reload and continue.
+3. Headless 20-day pacing simulation with the Pilot (a slower "person" profile as well as the perfect pilot). It fails CI when a docs/12 §11 target drifts. Move the claw tunables into a DataAsset.
+
 ## Phase 1 build attempt
 
 Created the UE descriptor, editor/game targets, three module rules and entry points, a module-load automation test, generated-map script and build/test/smoke/package wrappers. L_TestCell creation, editor automation, packaging and gameplay smoke remain unverified. The current smoke wrapper is the Phase 1 editor-map check.
@@ -165,3 +166,23 @@ Changes:
 - 10 new checks across Grip and Workshop.
 
 The user's scroll-wheel step idea is parked in BACKLOG. Details are in reviews/GATE-07.md and DECISIONS. `Tools/ci_local.ps1` exited 0: 30/30 tests (Saved/Automation/a5d12337-27fb-497e-8f82-d79faeb2f0e9). Workshop, replay (e89705dab8b47f81), Chaos (3/3/3) and factory (8/8) checks are unchanged.
+
+## Phase 7: nights 1–3 · 2026-11-25
+- **Play-test 2:** "Shift is good, works like butter." Recorded as the user accepting the grab feel (GATE-07.md).
+- **Built:**
+  - The day cycle in Core: morning ritual → shift of N orders → evening receipt (stars, earnings, a capped electricity line) → next day. Toys and upgrades arrive by day: balls and V-jaws on night 2.
+  - The story beat table in Core: nine Act I beats for nights 1–3 (the job listing, M.'s notes, three notebook pages, the dock opening).
+  - All Order No. 1 data moved to DataAssets generated from `Tools/game_data.py`, with a drift test against Core.
+  - In the game:
+    - the ritual camera over the order board;
+    - the work lamp that sticks;
+    - the Program 001 ghost re-armed each morning;
+    - M.'s notes pinned on the station board;
+    - the receipt with a notebook page;
+    - cards, a toast, shop names on tickets, "box k of n";
+    - the dock door and the evening truck from night 3.
+- **Evidence:**
+  - `Tools/ci_local.ps1` exited 0 with 32/32 tests (Saved/Automation/ba48f570-1e4d-4a94-adb6-f87a96c23d17).
+  - The smoke world check plays night 1 to its receipt and opens night 2 (`ROBOCELL_WORKSHOP_CHECK pass=1 ... night1=1 ... night2=1`).
+  - 10 review shots were inspected (GATE-07.md). The fixes they led to: sRGB ink, the notes' band and size, the ritual framing, the stale message line, and no grip readout outside the shift.
+- **Not done:** the teach pendant, save/load, naming, the 20-day pacing simulation, claw tunables in data, the radio, and hall lights waking up (BACKLOG). Nothing is committed.

@@ -22,7 +22,7 @@ It is a training simulator, not a validated safety tool. That disclaimer must st
 - `./Tools/test.ps1`: runs every `RoboCell.*` automation test headless (`-NullRHI`). It fails unless
   `Saved/Automation/<guid>/index.json` shows ≥1 succeeded, 0 failed and 0 not run. Cite that report path as evidence.
 - `./Tools/smoke.ps1`: runs `Tools/create_cell.py` as a commandlet to (re)generate `L_TestCell`, `DA_ArmConfig`
-  and `NS_ContactBurst`, then launches the map with `-game -RoboCellWorldCheck` and `-RoboCellDropCheck`, and
+  and `NS_ContactBurst`, and `Tools/create_game.py` to write the *Order No. 1* DataAssets from `Tools/game_data.py`, then launches the map with `-game -RoboCellWorldCheck` and `-RoboCellDropCheck`, and
   greps `Saved/Logs/CellWorldCheck.log` / `CellChaosCheck.log` for exact `ROBOCELL_*_CHECK …` lines.
 - `./Tools/factory.ps1`: regenerates the Phase 6 factory (`Tools/create_factory.py` + `factory_layout.py` → layout/theme
   data assets, materials, `L_Factory_Persistent` + `SL_*` sublevels). `ci_local.ps1` runs it before smoke; smoke then runs
@@ -32,7 +32,9 @@ It is a training simulator, not a validated safety tool. That disclaimer must st
 - `./Tools/play.ps1 [-Game]`: playable windowed game. With no flag it opens `L_TestCell`; `-Game` opens the *Order No. 1* grab prototype
   (factory map, `-OrderNo1 -Theme=Night`). Controls are in README.md.
 - `./Tools/shots.ps1 [-Lab|-Motion|-Factory|-Game] [-Camera <mark>]`: real-RHI D3D11 review screenshots into `docs/reviews/GATE-0N/`
-  (`-Game` → GATE-07 marks; `-Pilot=<steps>` runs the scripted player to a moment, `-GhostAt=<s>` pins the Program 001 ghost).
+  (`-Game` → GATE-07 marks; `-Pilot=<steps>` or `-PilotTo=<night>:<Morning|Shift|Evening>` runs the scripted player to a
+  moment, `-GhostAt=`/`-RitualAt=`/`-EveningAt=<s>` pin the ghost, the morning ritual and the evening, `-ShowCards` keeps story
+  cards on screen, `-NoHud` hides the HUD).
 - `./Tools/package.ps1`: Shipping BuildCookRun into `Dist/`.
 - `Tools/legacy_export/export.ps1`: builds the legacy code with MSYS2 g++/freeGLUT and regenerates
   `Content/RoboCell/Tests/golden/classic.json` (the parity fixture). It needs a clean pinned `legacy/`.
@@ -42,7 +44,7 @@ Single test or test group (no wrapper; the prefix matches like a filter):
 & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\RoboCell.uproject" -unattended -NullRHI -nosplash "-ExecCmds=Automation RunTests RoboCell.Core.Classic.IK" "-TestExit=Automation Test Queue Empty" "-ReportExportPath=$PWD\Saved\Automation\single"
 ```
 Test namespaces: `RoboCell.Core.Classic.*` (the 28 original legacy checks), `RoboCell.Core.Enhanced.*`,
-`RoboCell.Parity.*` (golden fixtures, mini-map counters), `RoboCell.Core.Game.*` (Order No. 1 grip model, workshop, pilot playthrough), and `RoboCell.Sim.*` (runtime/PIE, e.g.
+`RoboCell.Parity.*` (golden fixtures, mini-map counters), `RoboCell.Core.Game.*` (Order No. 1 grip model, workshop, day cycle, pilot playthrough of nights 1–3), and `RoboCell.Sim.*` (runtime/PIE, e.g.
 `RoboCell.Sim.WorkcellPIE` in the editor module). `-WriteFSM` makes the fault test regenerate `docs/fsm.md`.
 
 ## Architecture
@@ -83,10 +85,20 @@ and never convert ad hoc.
 
 **The game (*Order No. 1*, docs/12):** `RoboCellCore/Public/RoboCell/game/` holds the toy and tool catalogue with the
 grip-quality model (`Toys.h`), claw mode, hopper, orders, coins and upgrades (`Workshop.h`, state in `App::claw` and
-`App::workshop`, stepped from `updateSimulation`, hashed for replays), and a scripted player (`Pilot.h`). The pilot
-drives Core tests, the `-RoboCellWorkshopCheck` smoke run and review shots through the same claw commands a player
-sends (`ECellAction::Workshop/Claw/ClawGrip/Tool/Buy`). While claw mode is on, `Apply` refuses Classic motion
-actions. Toys are `Part`s with `kind >= 0` (−1 is the Sierpinski part, which stays in the Lab/Classic).
+`App::workshop`, stepped from `updateSimulation`, hashed for replays), the day cycle and story beats (`Day.h`: morning
+ritual → shift → evening receipt; beats fire on DayStart/FirstCoin/OrderPacked/DayEnd), and a scripted player
+(`Pilot.h`). The pilot drives Core tests, the `-RoboCellWorkshopCheck` smoke run (night 1 to its receipt, then night 2)
+and review shots through the same commands a player sends (`ECellAction::Workshop/Claw/ClawGrip/Tool/Buy/NextPhase`).
+While claw mode is on, `Apply` refuses Classic motion actions. Toys are `Part`s with `kind >= 0` (−1 is the
+Sierpinski part, which stays in the Lab/Classic).
+
+**Game data:** `Tools/game_data.py` is the one authoring source (toys, tools, economy, days, story beats with their text).
+`Tools/create_game.py` writes it into `/Game/RoboCell/Data/Game` (`DA_OrderNo1` indexes `UToyDefinition`,
+`UToolDefinition`, `UEconomyAsset`, `UDayDefinition`, `UStoryBeatAsset`; classes in `GameDataAssets.h`); the subsystem
+loads it with `UOrderNo1Data::Build` and calls `configureGame` before `startWorkshop`. Core's `defaultGameData()` mirrors
+the numbers for headless tests, and `RoboCell.Sim.GameData` fails on any drift, so change both together.
+Story text lives only in the DataAssets (FText). The arm actor pins M.'s notes on the station board, runs the work lamp
+and the dock/truck (`ARoboCellEnvironment::HoldMotion`); the controller runs the ritual camera, cards and receipt.
 
 `docs/03_ARCHITECTURE.md` lists the *target* class set (score/shift/progress subsystems, environment, etc.),
 and many of those classes do not exist yet. Check `Source/` before assuming a class exists.

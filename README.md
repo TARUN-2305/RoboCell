@@ -6,18 +6,25 @@ The playable reference is pinned in the legacy submodule. Clone with `git clone 
 
 The Unreal project targets UE 5.8.4 on Win64. Install VS 2022 with the C++ game workload, a supported v143 toolset and a Windows SDK. Set UE_ROOT if Unreal is outside the standard UE_5.8 launcher directory. From PowerShell run `./Tools/ci_local.ps1` to build the editor target, generate the test map and run the headless world checks and automation suite. Gate status is tracked in [PROGRESS](docs/PROGRESS.md).
 
-## Play *Order No. 1* (grab prototype)
+## Play *Order No. 1* (nights 1–3)
 
-The game in progress (design: [docs/12](docs/12_GAME_DESIGN.md)). Run `./Tools/play.ps1 -Game`. It is night 1 in Meridian Works: one arm, a hopper of toys and an order box.
+The game in progress (design: [docs/12](docs/12_GAME_DESIGN.md)). Run `./Tools/play.ps1 -Game`. You are the night keeper at Meridian Works: one arm, a hopper of toys and an order box.
+
+Each night:
+1. **The morning ritual.** The lamp clicks on, the camera passes the order board (the child's letter and M.'s notes), then the old arm plays the start of Program 001. Press Space to skip it.
+2. **The shift.** Pack the night's boxes; the ticket says which box of the night you are on.
+3. **The evening receipt.** It shows boxes, stars, earnings and the arm's power bill, and some nights a page from the founder's notebook. Open the workbench (B) if you like, then press Space to start the next night.
+
+Balls arrive on night 2, along with V-jaws on the workbench. On night 3 the dock opens and the truck comes in the evening. Nothing earns while the game is closed, and nothing can be lost. Night progress is not saved yet: closing the game starts again at night 1.
 
 | Key | Action |
 |---|---|
 | W/A/S/D (left stick) | Move the claw, relative to the camera |
 | Q / E (triggers) | Lower / raise |
 | R / F (shoulders) | Turn the jaws |
-| Space, G, left click (A) | Grip / release |
+| Space, G, left click (A) | Grip / release. Outside the shift: close a card, skip the ritual, start the next night |
 | Shift | Gentle: slow, careful moves (wobbly toys need it) |
-| B | Workbench: 1 buys rubber pads, 2 buys V-jaws |
+| B | Workbench: 1 buys rubber pads, 2 buys V-jaws (from night 2) |
 | T | Swap tool (once you own V-jaws) |
 | C / right-drag / wheel | Camera, orbit, zoom |
 

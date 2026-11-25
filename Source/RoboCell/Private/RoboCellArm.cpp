@@ -14,6 +14,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Engine/SpotLight.h"
+#include "EngineUtils.h"
+#include "RoboCellEnvironment.h"
+#include "GameDataAssets.h"
 
 namespace {
 const FColor Graphite(44,56,62), Steel(102,122,128), Amber(246,149,36), Ivory(195,203,195);
@@ -286,8 +291,8 @@ void ARoboCellArm::Tick(float Dt) {
     Super::Tick(Dt);
     // Review shots pin the ghost at a moment (-GhostAt=seconds); otherwise it runs on real time.
     float Pinned=-1;
-    if (GhostClock>=0 && FParse::Value(FCommandLine::Get(),TEXT("GhostAt="),Pinned)) GhostClock=Pinned;
-    else if (GhostClock>=0) GhostClock+=Dt;
+    if (GhostArmed && FParse::Value(FCommandLine::Get(),TEXT("GhostAt="),Pinned)) GhostClock=Pinned;
+    else if (GhostArmed) GhostClock+=Dt;
     Refresh();
 }
 void ARoboCellArm::RefreshGuards(const RoboCell::App& S) {
@@ -492,7 +497,7 @@ void ARoboCellArm::RefreshGhost(const RoboCell::App& S) {
     if (Show) PoseChain(RoboCell::computeFK(S.arm,Pose),Pose[RoboCell::J_GRIPPER],GhostLinks,GhostJoints,GhostPalm,GhostFingers);
 }
 int ARoboCellArm::ProgramGhostState() const {
-    if (GhostClock<0 || GhostClock>7.5f) return 0;
+    if (!GhostArmed || GhostClock<0 || GhostClock>7.5f) return 0;
     return GhostClock<4.6f?1:2;
 }
 void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
@@ -541,10 +546,93 @@ void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
         Line(TEXT("-"),-14,2.1f);
         Letter->Shape(Cube,{-6,-.45,-14},{12,.2,3.2},FColor(168,178,204));   // the smudged name
     }
-    for (int J=0;J<RoboCell::J_COUNT;++J) GhostStart[J]=S.arm.theta[J];
-    GhostClock=0;
+    // The work lamp over Cell A (docs/12 §13.3: "the lamp clicks on").
+    WorkLamp=GetWorld()->SpawnActor<ASpotLight>(FVector(0,0,430),FRotator(-90,0,0));
+    if (auto* Lamp=WorkLamp?Cast<USpotLightComponent>(WorkLamp->GetLightComponent()):nullptr) {
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetIntensityUnits(ELightUnits::Candelas);
+        Lamp->SetIntensity(650);
+        Lamp->SetLightColor(FLinearColor(1,.82f,.6f));
+        Lamp->SetInnerConeAngle(22);
+        Lamp->SetOuterConeAngle(42);
+        Lamp->SetAttenuationRadius(1500);
+    }
+}
+float RitualClock(const RoboCell::App& S) {
+    if (!S.workshop.enabled || S.workshop.cycle.phase!=RoboCell::DayPhase::Morning) return -1;
+    float Pinned=-1;
+    return FParse::Value(FCommandLine::Get(),TEXT("RitualAt="),Pinned)?Pinned:S.workshop.cycle.phaseTime;
+}
+bool ARoboCellArm::LampLit() const {
+    return WorkLamp && WorkLamp->GetLightComponent() && WorkLamp->GetLightComponent()->IsVisible();
+}
+void ARoboCellArm::RefreshDay(const RoboCell::App& S) {
+    using namespace RoboCell;
+    const auto& W=S.workshop;
+    const float Ritual=RitualClock(S);
+    // Each morning re-arms Program 001; it plays once the camera has reached the cell.
+    if (W.cycle.phase==DayPhase::Morning && GhostDay!=W.cycle.day) {
+        GhostDay=W.cycle.day;
+        GhostArmed=true;
+        for (int J=0;J<J_COUNT;++J) GhostStart[J]=S.arm.theta[J];
+    }
+    float Pinned;
+    if (Ritual>=0 && !FParse::Value(FCommandLine::Get(),TEXT("GhostAt="),Pinned)) GhostClock=Ritual-RitualGlideEnd;
+    // The lamp switch sticks (M.'s first note): nothing on the first click, a flicker, then light.
+    if (WorkLamp && WorkLamp->GetLightComponent()) {
+        const bool On=Ritual<0 || Ritual>=.95f || (Ritual>=.45f && Ritual<.6f);
+        if (WorkLamp->GetLightComponent()->IsVisible()!=On) WorkLamp->GetLightComponent()->SetVisibility(On);
+    }
+    // M.'s notes go up on the board beside Order No. 1, in the order they arrived.
+    if (Letter && NoteSerial!=W.story.serial) {
+        NoteSerial=W.story.serial;
+        for (ARoboCellFixture* Old:Notes) if (Old) Old->Destroy();
+        Notes.Reset();
+        const auto* Data=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->GameData();
+        for (const int Index:W.story.fired) {
+            if (W.data.beats[Index].kind!=BeatKind::Note) continue;
+            const int Slot=Notes.Num();
+            auto* Note=GetWorld()->SpawnActor<ARoboCellFixture>();
+            Note->SetActorLocation(FVector(374-Slot*44,671.6,166-(Slot%2)*2));
+            Note->Shape(Cube,{0,0,0},{39,.4,32},FColor(246,240,214));
+            Note->Shape(Sphere,{0,-.5,14},{1.8,1.8,1.8},FColor(60,90,170));
+            const UStoryBeatAsset* Row=Data?Data->Beat(Index):nullptr;
+            TArray<FString> Lines;
+            (Row?Row->Body.ToString():FString(UTF8_TO_TCHAR(W.data.beats[Index].id.c_str()))).ParseIntoArray(Lines,TEXT("\n"));
+            if (Row && !Row->Signature.IsEmpty()) Lines.Add(TEXT("- ")+Row->Signature.ToString());
+            for (int L=0;L<Lines.Num();++L) {
+                auto* Text=NewObject<UTextRenderComponent>(Note);
+                Note->AddInstanceComponent(Text);
+                Text->SetupAttachment(Note->GetRootComponent());
+                Text->SetRelativeLocationAndRotation(FVector(0,-.5,8.5-L*3.9),FRotator(0,-90,0));
+                Text->SetHorizontalAlignment(EHTA_Center);
+                Text->SetVerticalAlignment(EVRTA_TextCenter);
+                Text->SetWorldSize(2.25f);
+                Text->SetTextRenderColor(FColor(40,40,46));
+                Text->SetText(FText::FromString(Lines[L]));
+                Text->RegisterComponent();
+            }
+            Notes.Add(Note);
+        }
+    }
+    // The dock (docs/12 §14, zone H) stays shut until M.'s night-3 note. Then the door is up, and each evening the
+    // truck backs in, waits, and leaves with the boxes.
+    const bool Dock=storyWorld(W,"dock");
+    float Evening=-1;
+    if (W.cycle.phase==DayPhase::Evening) {
+        Evening=W.cycle.phaseTime;
+        FParse::Value(FCommandLine::Get(),TEXT("EveningAt="),Evening);
+    }
+    const bool TruckShown=Dock && Evening>=0 && Evening<12;
+    const float Truck=!TruckShown?0.f:Evening<4?FMath::InterpEaseOut(4.f,-.95f,Evening/4,2.f):
+        Evening<8?-.95f:FMath::InterpEaseIn(-.95f,4.f,(Evening-8)/4,2.f);
+    for (TActorIterator<ARoboCellEnvironment> It(GetWorld());It;++It) {
+        It->HoldMotion(TEXT("DockDoor"),Dock?3.3f:-1.f,true);
+        It->HoldMotion(TEXT("Truck"),Truck,TruckShown);
+    }
 }
 void ARoboCellArm::RefreshWorkshop(const RoboCell::App& S) {
+    RefreshDay(S);
     ProgramGhostPeak=FMath::Max(ProgramGhostPeak,ProgramGhostState());
     for (int I=0;I<Parts.Num() && I<int(S.parts.size());++I)
         if (S.parts[I].kind>=0) Parts[I]->SetActorRotation(FRotator(0,90-S.parts[I].yaw,0));
@@ -557,7 +645,7 @@ void ARoboCellArm::RefreshWorkshop(const RoboCell::App& S) {
     double Radius=10;
     FColor Color(150,160,165);
     if (Toy>=0) {
-        const auto& Spec=S.workshop.catalog.toy(RoboCell::ToyKind(S.parts[Toy].kind));
+        const auto& Spec=S.workshop.data.catalog.toy(RoboCell::ToyKind(S.parts[Toy].kind));
         Centre=CellPosition(S.parts[Toy].pos)+FVector(0,0,1);
         Radius=CellPosition({Spec.halfWidth,0,0}).Size()+5;
         Color=Grip.outcome==RoboCell::GripOutcome::Secure?FColor(70,220,110):Grip.outcome==RoboCell::GripOutcome::Wobbly?FColor(250,180,40):FColor(235,70,55);

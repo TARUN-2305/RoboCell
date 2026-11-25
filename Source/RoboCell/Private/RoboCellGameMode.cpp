@@ -7,6 +7,7 @@
 #include "RoboCellReplaySubsystem.h"
 #include "TeachProgram.h"
 #include "RoboCellEnvironment.h"
+#include "GameDataAssets.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -254,7 +255,25 @@ void ARoboCellPlayerController::BeginPlay() {
             Focus.Z=FMath::Max(Focus.Z-25,12.);
             Distance=330; Pitch=32;
         }
+        FString PilotTo;
+        if (FParse::Value(Cmd,TEXT("PilotTo="),PilotTo) && Sim->State().claw.enabled) {
+            FString DayText,PhaseText;
+            PilotTo.Split(TEXT(":"),&DayText,&PhaseText);
+            const int Day=FCString::Atoi(*DayText);
+            const auto Phase=PhaseText==TEXT("Evening")?RoboCell::DayPhase::Evening:PhaseText==TEXT("Shift")?RoboCell::DayPhase::Shift:RoboCell::DayPhase::Morning;
+            RoboCell::Pilot ShotPilot;
+            for (int I=0;I<60*60*30;++I) {
+                const auto& C=Sim->State().workshop.cycle;
+                if (C.day==Day && C.phase==Phase) break;
+                QueuePilot(RoboCell::pilotStep(Sim->State(),ShotPilot));
+                Sim->Advance(1);
+            }
+        }
+        ProcessStory();
+        if (!FParse::Param(Cmd,TEXT("ShowCards"))) UnreadCards.Reset();
+        ToastTime=0;
         if (FParse::Param(Cmd,TEXT("Letter"))) { Focus=FVector(420,673,182); Distance=105; Yaw=-90; Pitch=4; }
+        if (FParse::Param(Cmd,TEXT("Board"))) { Focus=FVector(310,674,180); Distance=270; Yaw=-90; Pitch=6; }
         if (FParse::Param(Cmd,TEXT("Auto"))) Sim->Queue({ECellAction::Auto});
         float Seconds=0;
         FParse::Value(Cmd,TEXT("Sim="),Seconds);
@@ -335,7 +354,11 @@ void ARoboCellPlayerController::ToggleReplayPlayback() {
 bool ARoboCellPlayerController::ClawPress(FName K) {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     if (!Sim->State().claw.enabled || LabVisible || Walking) return false;
-    if (K=="Grip" || K=="Auto" || K=="Pick") Sim->Queue({ECellAction::ClawGrip});
+    if (K=="Grip" || K=="Auto" || K=="Pick") {
+        if (!UnreadCards.IsEmpty()) UnreadCards.RemoveAt(0);
+        else if (Sim->State().workshop.cycle.phase!=RoboCell::DayPhase::Shift) Sim->Queue({ECellAction::NextPhase});
+        else Sim->Queue({ECellAction::ClawGrip});
+    }
     else if (K=="Record") Sim->Queue({ECellAction::Tool});
     else if (K=="Bounds") ShopOpen=!ShopOpen;
     else if (ShopOpen && (K=="J1" || K=="J2")) Sim->Queue({ECellAction::Buy,K=="J1"?0:1});
@@ -383,19 +406,52 @@ void ARoboCellPlayerController::QueuePilot(const RoboCell::PilotCommand& Cmd) {
     if (Cmd.switchTool) Sim->Queue({ECellAction::Tool});
     Sim->Queue({ECellAction::Claw,Cmd.roll+1+(Cmd.gentle?4:0),Cmd.move});
     if (Cmd.grip) Sim->Queue({ECellAction::ClawGrip});
+    if (Cmd.advance) Sim->Queue({ECellAction::NextPhase});
+}
+// New beats since the last look: cards wait to be read, notes raise a toast, a notebook page goes on the receipt.
+void ARoboCellPlayerController::ProcessStory() {
+    const auto& W=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop;
+    for (;SeenBeats<int(W.story.fired.size());++SeenBeats) {
+        const int Index=W.story.fired[SeenBeats];
+        switch (W.data.beats[Index].kind) {
+        case RoboCell::BeatKind::Card: UnreadCards.Add(Index); break;
+        case RoboCell::BeatKind::Note: Toast=TEXT("M. left a note on the board"); ToastTime=4; break;
+        case RoboCell::BeatKind::Page: LatestPage=Index; LatestPageDay=W.cycle.day; break;
+        }
+    }
+}
+// Morning ritual camera (docs/12 §13.3): hold on the order board and Order No. 1, then glide to the player's view.
+bool ARoboCellPlayerController::RitualView(FVector& Eye,FRotator& Rotation) const {
+    const auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    const float T=RitualClock(S);
+    if (T<0 || T>=RitualGlideEnd || !GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) return false;
+    const FVector BoardFocus(310,674,180);
+    const float A=FMath::SmoothStep(RitualBoardHold,RitualGlideEnd,T);
+    const FVector F=FMath::Lerp(BoardFocus,Focus,A);
+    const float D=FMath::Lerp(270.f,Distance,A);
+    const float Y=-90+FMath::FindDeltaAngleDegrees(-90.f,Yaw)*A;
+    const float P=FMath::Lerp(6.f,Pitch,A);
+    Eye=F+FRotator(P,Y,0).Vector()*D;
+    Rotation=(F-Eye).Rotation();
+    return true;
 }
 bool ARoboCellPlayerController::StepWorkshopCheck() {
+    using namespace RoboCell;
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     Sim->FrozenForCapture=true;
-    for (int I=0;I<8 && Sim->State().workshop.ordersDone<2;++I) {
-        QueuePilot(RoboCell::pilotStep(Sim->State(),CheckPilot));
+    CheckPilot.skipRitual=false;   // the ritual plays to its end, as for a player who waits
+    CheckPilot.nextDay=false;      // stop on the evening receipt
+    auto Evening=[&]{ return Sim->State().workshop.cycle.phase==DayPhase::Evening; };
+    for (int I=0;I<16 && !Evening();++I) {
+        QueuePilot(pilotStep(Sim->State(),CheckPilot));
         Sim->Advance(1);
     }
-    const auto& S=Sim->State();
-    if (S.workshop.ordersDone<2 && Warmup<3000) return false;
-    // Let the arm actor redraw recycled toys (it refreshes on its own tick) before checking the presentation.
+    ProcessStory();
+    if (!Evening() && Warmup<6000) return false;
+    // Let the arm actor redraw recycled toys and pin new notes (it refreshes on its own tick) before checking.
     if (WorkshopDoneFrame<0) WorkshopDoneFrame=Warmup;
     if (Warmup<WorkshopDoneFrame+3) return false;
+    const auto& S=Sim->State();
     int Actors=0, Matching=0;
     for (TActorIterator<ARoboCellPart> It(GetWorld());It;++It) {
         ++Actors;
@@ -405,11 +461,28 @@ bool ARoboCellPlayerController::StepWorkshopCheck() {
     for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It) Arm=*It;
     const bool Factory=GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"));
     const auto& W=S.workshop;
-    const bool Pass=W.ordersDone>=2 && W.coins>0 && W.drops==0 && S.collisionCount==0 && Arm && Arm->HasOrderBox() &&
-        (!Factory || Arm->HasLetter()) && Arm->ProgramGhostPeak>=1 && Actors==int(S.parts.size()) && Matching==Actors;
-    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORKSHOP_CHECK pass=%d orders=%d coins=%d grips=%d slips=%d drops=%d toys=%d actors=%d matching=%d box=%d letter=%d ghost=%d collisions=%d steps=%lld"),
-        Pass,W.ordersDone,W.coins,W.grips,W.slips,W.drops,int(S.parts.size()),Actors,Matching,Arm && Arm->HasOrderBox(),
-        Arm && Arm->HasLetter(),Arm?Arm->ProgramGhostPeak:0,S.collisionCount,Sim->Steps());
+    const Receipt R=W.cycle.today;
+    int NoteBeats=0;
+    for (int Index:W.story.fired) NoteBeats+=W.data.beats[Index].kind==BeatKind::Note;
+    const int Orders=W.ordersDone, Coins=W.coins;
+    const bool Data=Sim->GameData()!=nullptr;
+    int Spent=0;
+    for (int U=0;U<int(Upgrade::Count);++U) Spent+=W.owned[U]?W.data.upgrades[U].cost:0;
+    const bool NightOne=Evening() && W.cycle.day==1 && R.orders==dayPlan(W).orders && R.orders==Orders && Coins==R.net()-Spent &&
+        beatFired(W,"listing") && beatFired(W,"note_first_coin") && LatestPage>=0 && UnreadCards.Num()==1;
+    const bool Board=!Factory || (Arm && Arm->NoteCount()==NoteBeats && NoteBeats>=2);
+    const bool World=Arm && Arm->HasOrderBox() && (!Factory || Arm->HasLetter()) && Arm->ProgramGhostPeak>=1 && Arm->LampLit() &&
+        Actors==int(S.parts.size()) && Matching==Actors;
+    // The receipt's Space starts night 2: a new morning with balls on the order.
+    Sim->Queue({ECellAction::NextPhase});
+    Sim->Advance(1);
+    const bool NightTwo=S.workshop.cycle.day==2 && S.workshop.cycle.phase==DayPhase::Morning &&
+        S.workshop.order.need[int(ToyKind::Ball)]>=1 && beatFired(S.workshop,"note_balls");
+    const bool Pass=Data && NightOne && Board && World && NightTwo && W.drops==0 && S.collisionCount==0;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORKSHOP_CHECK pass=%d data=%d night1=%d orders=%d earned=%d power=%d coins=%d stars=%d grips=%d slips=%d drops=%d beats=%d notes=%d page=%d cards=%d toys=%d actors=%d matching=%d box=%d letter=%d ghost=%d lamp=%d night2=%d collisions=%d steps=%lld"),
+        Pass,Data,NightOne,Orders,R.earned,R.electricity,Coins,R.stars,W.grips,W.slips,W.drops,int(W.story.fired.size()),
+        Arm?Arm->NoteCount():0,LatestPage>=0,UnreadCards.Num(),int(S.parts.size()),Actors,Matching,Arm && Arm->HasOrderBox(),
+        Arm && Arm->HasLetter(),Arm?Arm->ProgramGhostPeak:0,Arm && Arm->LampLit(),NightTwo,S.collisionCount,Sim->Steps());
     FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
     return true;
 }
@@ -576,6 +649,10 @@ void ARoboCellPlayerController::UpdateView() {
         Eye=Focus+FRotator(Pitch,Yaw,0).Vector()*Distance;
         Rotation=(Focus-Eye).Rotation();
     }
+    if (!Walking && RitualView(Eye,Rotation)) {
+        C->SetProjectionMode(ECameraProjectionMode::Perspective);
+        C->SetFieldOfView(58);
+    }
     if (FeedbackEnabled && PulseRemaining>0)
         Eye.Z+=ContactNudgeCm*FMath::Sin(PI*PulseRemaining/ContactPulseSeconds);
     CellCamera->SetActorLocationAndRotation(Eye,Rotation);
@@ -639,6 +716,8 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
         else if (CameraMode==1) Focus+=FVector(Y,-X,0)*Distance*.001;
     }
     UpdateClaw();
+    if (GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop.enabled) ProcessStory();
+    ToastTime=FMath::Max(0.f,ToastTime-Dt);
     UpdateView();
     ++Warmup;
     if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellWorkshopCheck")) && Warmup>=2 && !WorkshopChecked)
@@ -1074,6 +1153,7 @@ void ARoboCellHUD::DrawHUD() {
         for (int I=0;I<2;++I) DrawTexture(PC->Eyes[I]->TextureTarget,Canvas->ClipX*.5f*I,0,Canvas->ClipX*.5f,Canvas->ClipY,0,0,1,1,FLinearColor::White,BLEND_Opaque);
     }
     auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    if (FParse::Param(FCommandLine::Get(),TEXT("NoHud"))) return;   // review shots of the world alone
     if (S.workshop.enabled && !PC->LabVisible) { DrawWorkshop(S,PC); return; }
     const TCHAR* Modes[]={TEXT("Manual"),TEXT("IK"),TEXT("Auto")};
     const TCHAR* Cameras[]={TEXT("Orbit"),TEXT("Top"),TEXT("Gripper")};
@@ -1176,21 +1256,28 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
     using namespace RoboCell;
     const auto& W=S.workshop;
     const FLinearColor Ink=FLinearColor::White, Panel(.016f,.031f,.036f,.9f), Amber(.98f,.62f,.16f), Dim(.62f,.68f,.7f);
+    const FLinearColor Print(FColor(28,30,44)), Faint(FColor(110,108,118));
     DrawRect(Panel,20,18,318,80);
     DrawRect(Amber,20,18,4,80);
+    const UOrderNo1Data* Data=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->GameData();
+    auto Title=[&](int Day) { return Data?Data->DayTitle(Day).ToString():FString::Printf(TEXT("Night %d"),Day); };
+    const auto& Cycle=W.cycle;
     DrawText(TEXT("ORDER No. 1"),Ink,36,27,nullptr,1.25f);
-    DrawText(FString::Printf(TEXT("Night 1    /    Coins  %d"),W.coins),Ink,36,60);
+    DrawText(FString::Printf(TEXT("%s    /    Coins  %d"),*Title(Cycle.day),W.coins),Ink,36,60);
     // Order ticket.
     float Y=112;
     const int Lines=[&]{ int N=0; for (int K=0;K<TOY_KINDS;++K) N+=W.order.need[K]>0; return N; }();
-    DrawRect(FLinearColor(.95f,.92f,.84f,.95f),20,Y,248,40+22*Lines);
-    DrawText(FString::Printf(TEXT("ORDER  #%d"),W.order.number),FLinearColor(.12f,.13f,.2f),32,Y+8,nullptr,1.05f);
-    Y+=34;
+    const FString Shop=Data?Data->ShopName(W.order.shop).ToString():FString();
+    DrawRect(FLinearColor(.95f,.92f,.84f,.95f),20,Y,268,62+22*Lines);
+    DrawText(FString::Printf(TEXT("ORDER  #%d"),W.order.number),Print,32,Y+8,nullptr,1.05f);
+    DrawText(FString::Printf(TEXT("box %d of %d"),FMath::Min(Cycle.ordersToday+1,dayPlan(W).orders),dayPlan(W).orders),Faint,190,Y+11);
+    DrawText(Shop,FLinearColor(FColor(112,92,76)),32,Y+32);
+    Y+=56;
     for (int K=0;K<TOY_KINDS;++K) {
         if (!W.order.need[K]) continue;
         const bool Done=W.order.have[K]>=W.order.need[K];
         DrawText(FString::Printf(TEXT("%s  %d / %d   %s"),Done?TEXT("[x]"):TEXT("[ ]"),W.order.have[K],W.order.need[K],
-            UTF8_TO_TCHAR(W.catalog.toys[K].name)),Done?FLinearColor(.2f,.5f,.25f):FLinearColor(.12f,.13f,.2f),32,Y);
+            UTF8_TO_TCHAR(W.data.catalog.toys[K].name.c_str())),Done?FLinearColor(FColor(40,120,60)):Print,32,Y);
         Y+=22;
     }
     Y+=14;
@@ -1199,10 +1286,11 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
     // Tool and grip readout (right).
     const float X=Canvas->ClipX-262;
     DrawRect(Panel,X,18,242,106);
-    DrawText(FString::Printf(TEXT("Tool   %s%s"),UTF8_TO_TCHAR(W.catalog.tool(W.tool).name),W.padLevel?TEXT(" + pads"):TEXT("")),Ink,X+12,26);
+    DrawText(FString::Printf(TEXT("Tool   %s%s"),UTF8_TO_TCHAR(W.data.catalog.tool(W.tool).name.c_str()),W.padLevel?TEXT(" + pads"):TEXT("")),Ink,X+12,26);
     int Toy;
     const auto Grip=previewGrip(S,Toy);
     if (S.arm.heldPart>=0) DrawText(TEXT("Holding   Space to drop in the box"),Ink,X+12,50);
+    else if (Cycle.phase!=DayPhase::Shift) DrawText(Cycle.phase==DayPhase::Morning?TEXT("Morning"):TEXT("Evening"),Dim,X+12,50);
     else if (Toy>=0) {
         const TCHAR* Word=Grip.outcome==GripOutcome::Secure?TEXT("secure"):Grip.outcome==GripOutcome::Wobbly?TEXT("wobbly"):TEXT("will slip");
         const FLinearColor C=Grip.outcome==GripOutcome::Secure?FLinearColor(.3f,.9f,.45f):Grip.outcome==GripOutcome::Wobbly?Amber:FLinearColor(1,.35f,.25f);
@@ -1215,9 +1303,10 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
         DrawRect(Panel,X,130,242,30+28*int(Upgrade::Count));
         DrawText(TEXT("WORKBENCH"),Amber,X+12,136);
         for (int U=0;U<int(Upgrade::Count);++U)
-            DrawText(W.owned[U]?FString::Printf(TEXT("%d  %s   owned"),U+1,UTF8_TO_TCHAR(W.upgrades[U].name)):
-                FString::Printf(TEXT("%d  %s   %d coins"),U+1,UTF8_TO_TCHAR(W.upgrades[U].name),W.upgrades[U].cost),
-                W.owned[U]||W.coins>=W.upgrades[U].cost?Ink:Dim,X+12,160+28*U);
+            DrawText(W.owned[U]?FString::Printf(TEXT("%d  %s   owned"),U+1,UTF8_TO_TCHAR(W.data.upgrades[U].name.c_str())):
+                !upgradeAvailable(W,Upgrade(U))?FString::Printf(TEXT("%d  %s   from %s"),U+1,UTF8_TO_TCHAR(W.data.upgrades[U].name.c_str()),*Title(W.data.upgrades[U].fromDay)):
+                FString::Printf(TEXT("%d  %s   %d coins"),U+1,UTF8_TO_TCHAR(W.data.upgrades[U].name.c_str()),W.data.upgrades[U].cost),
+                W.owned[U]||(upgradeAvailable(W,Upgrade(U)) && W.coins>=W.data.upgrades[U].cost)?Ink:Dim,X+12,160+28*U);
     }
     // Message line (grip results, slip reasons, payouts).
     if (S.messageTime>0) {
@@ -1229,7 +1318,60 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
     for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It)
         if (const int Ghost=It->ProgramGhostState())
             DrawText(Ghost==1?TEXT("PROGRAM 001   playing"):TEXT("PROGRAM 001   INTERRUPTED"),Amber,Canvas->ClipX*.5f-110,26,nullptr,1.1f);
+    if (PC->ToastTime>0 && !PC->Toast.IsEmpty()) {
+        float TW,TH; GetTextSize(PC->Toast,TW,TH);
+        DrawRect(Panel,Canvas->ClipX*.5f-TW*.5f-12,58,TW+24,28);
+        DrawText(PC->Toast,Amber,Canvas->ClipX*.5f-TW*.5f,63);
+    }
+    // Morning: the day's title over the ritual. Evening: the receipt and, some nights, a notebook page.
+    const FLinearColor Paper(.96f,.94f,.88f,.97f);
+    if (Cycle.phase==DayPhase::Morning && PC->UnreadCards.IsEmpty()) {
+        const FString Name=Title(Cycle.day);
+        float TW,TH; GetTextSize(Name,TW,TH,nullptr,2.2f);
+        DrawText(Name,Ink,Canvas->ClipX*.5f-TW*.5f,Canvas->ClipY*.72f,nullptr,2.2f);
+    }
+    if (!PC->UnreadCards.IsEmpty()) {
+        const UStoryBeatAsset* Card=Data?Data->Beat(PC->UnreadCards[0]):nullptr;
+        TArray<FString> Body;
+        (Card?Card->Body.ToString():FString(UTF8_TO_TCHAR(W.data.beats[PC->UnreadCards[0]].id.c_str()))).ParseIntoArray(Body,TEXT("\n"));
+        const float CW=520, CH=124+26*Body.Num(), CX=Canvas->ClipX*.5f-CW*.5f, CY=Canvas->ClipY*.5f-CH*.5f-30;
+        DrawRect(Paper,CX,CY,CW,CH);
+        DrawRect(Amber,CX,CY,CW,4);
+        if (Card) DrawText(Card->Title.ToString(),Print,CX+28,CY+22,nullptr,1.45f);
+        for (int L=0;L<Body.Num();++L) DrawText(Body[L],Print,CX+28,CY+64+26*L,nullptr,1.1f);
+        if (Card && !Card->Signature.IsEmpty()) DrawText(TEXT("- ")+Card->Signature.ToString(),Print,CX+CW-90,CY+CH-50,nullptr,1.1f);
+        DrawText(TEXT("Space  Close"),Faint,CX+28,CY+CH-30);
+    } else if (Cycle.phase==DayPhase::Evening) {
+        const Receipt& R=Cycle.today;
+        const UStoryBeatAsset* Page=Data && PC->LatestPageDay==Cycle.day?Data->Beat(PC->LatestPage):nullptr;
+        TArray<FString> PageLines;
+        if (Page) Page->Body.ToString().ParseIntoArray(PageLines,TEXT("\n"));
+        const float RW=470, RH=236+(Page?52+22*PageLines.Num():0), RX=Canvas->ClipX*.5f-RW*.5f, RY=FMath::Max(110.f,Canvas->ClipY*.5f-RH*.5f-20);
+        DrawRect(Paper,RX,RY,RW,RH);
+        DrawRect(Amber,RX,RY,RW,4);
+        DrawText(FString::Printf(TEXT("%s   RECEIPT"),*Title(Cycle.day).ToUpper()),Print,RX+24,RY+18,nullptr,1.3f);
+        auto Row=[&](float RowY,const TCHAR* Label,const FString& Value) {
+            DrawText(Label,Print,RX+24,RowY,nullptr,1.05f);
+            float VW,VH; GetTextSize(Value,VW,VH,nullptr,1.05f);
+            DrawText(Value,Print,RX+RW-24-VW,RowY,nullptr,1.05f);
+        };
+        Row(RY+60,TEXT("Boxes packed"),FString::FromInt(R.orders));
+        Row(RY+84,TEXT("Stars"),FString::Printf(TEXT("%d of %d"),R.stars,3*R.orders));
+        Row(RY+108,TEXT("Earned"),FString::Printf(TEXT("+%d"),R.earned));
+        Row(RY+132,TEXT("Arm power"),FString::Printf(TEXT("-%d"),R.electricity));
+        DrawRect(FLinearColor(.5f,.5f,.52f),RX+24,RY+158,RW-48,1);
+        Row(RY+166,TEXT("Tonight"),FString::Printf(TEXT("+%d"),R.net()));
+        Row(RY+190,TEXT("Coins"),FString::FromInt(W.coins));
+        if (Page) {
+            DrawText(FString::Printf(TEXT("From the founder's notebook:  %s"),*Page->Title.ToString()),FLinearColor(FColor(150,96,40)),RX+24,RY+228,nullptr,1.05f);
+            for (int L=0;L<PageLines.Num();++L) DrawText(PageLines[L],Print,RX+24,RY+254+22*L);
+        }
+    }
     const float Bottom=Canvas->ClipY-60;
     DrawRect(Panel,20,Bottom,Canvas->ClipX-40,42);
-    DrawText(TEXT("WASD  Move     Q / E  Lower / Raise     R / F  Turn jaws     Space  Grip / Release     Shift  Gentle     C  Camera     RMB  Orbit"),Ink,34,Bottom+12);
+    const FString Help=!PC->UnreadCards.IsEmpty()?FString(TEXT("Space  Close the card")):
+        Cycle.phase==DayPhase::Morning?FString(TEXT("Space  Start the shift")):
+        Cycle.phase==DayPhase::Evening?FString::Printf(TEXT("B  Workbench     Space  Start %s"),*Title(Cycle.day+1)):
+        FString(TEXT("WASD  Move     Q / E  Lower / Raise     R / F  Turn jaws     Space  Grip / Release     Shift  Gentle     C  Camera     RMB  Orbit"));
+    DrawText(Help,Ink,34,Bottom+12);
 }

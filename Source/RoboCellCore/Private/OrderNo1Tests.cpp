@@ -2,6 +2,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "RoboCell/Simulation.h"
 #include "RoboCell/game/Pilot.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 // Order No. 1 (docs/12): grip model, workshop rules and a scripted playthrough of the grab prototype.
 namespace {
@@ -11,19 +14,17 @@ GripInput Grab(ToyKind toy, ToolKind tool, float offset = 0, float yaw = 0, int 
     in.toy = toy; in.tool = tool; in.offset = offset; in.yawError = yaw; in.padLevel = pads;
     return in;
 }
-// Runs the pilot until `orders` orders are packed or the step budget runs out; returns steps used.
-int Play(App& a, int orders, int budget, int* firstCoinStep = nullptr, int* firstBuyStep = nullptr) {
-    Pilot pilot;
-    for (int step = 0; step < budget; ++step) {
-        if (a.workshop.ordersDone >= orders) return step;
-        const int coins = a.workshop.coins;
-        const bool owned = a.workshop.owned[0];
-        applyPilot(a, pilotStep(a, pilot));
-        updateSimulation(a, 1.f / 60);
-        if (firstCoinStep && *firstCoinStep < 0 && a.workshop.coins > coins) *firstCoinStep = step;
-        if (firstBuyStep && *firstBuyStep < 0 && a.workshop.owned[0] && !owned) *firstBuyStep = step;
-    }
-    return budget;
+// Teleports the toys the current order still needs into the box and lets the workshop count them.
+// Returns true once the order was packed (a new order was written or the evening began).
+bool PackOrder(App& a) {
+    auto& w = a.workshop;
+    const int number = w.order.number;
+    for (int k = 0; k < TOY_KINDS; ++k)
+        for (int n = w.order.need[k] - w.order.have[k]; n > 0; --n)
+            for (Part& p : a.parts)
+                if (p.kind == k && p.state == PART_TABLE) { p.state = PART_BIN; p.pos = w.boxPos; break; }
+    workshopStep(a, 0);
+    return w.order.number != number || w.cycle.phase == DayPhase::Evening;
 }
 }
 
@@ -133,13 +134,14 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
         a.set.safetyEnabled && !a.guards.twoTier && !a.guards.interlocks && !a.guards.logging);
     {
         App guarded = a;
+        skipRitual(guarded);
         guarded.op.pos = {0, FLOOR_Y, 0};
         const Vec3 before = guarded.claw.target;
         setClawInput(guarded, {1, 0, 0}, 0, false);
         for (int i = 0; i < 30; ++i) updateSimulation(guarded, 1.f / 60);
         TestTrue(TEXT("Someone inside the zone halts the claw"), guarded.arm.halted && (guarded.claw.target - before).length() < 1e-4f);
     }
-    TestEqual(TEXT("Hopper holds the configured toy count"), int(a.parts.size()), w.hopperToys);
+    TestEqual(TEXT("Hopper holds the configured toy count"), int(a.parts.size()), w.data.hopperToys);
     TestEqual(TEXT("First order is two blocks"), w.order.need[int(ToyKind::Block)], 2);
     TestEqual(TEXT("First order has two items"), w.order.items(), 2);
     int blocks = 0;
@@ -158,6 +160,7 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
     TestEqual(TEXT("Same seed, same hopper"), stateHash(same), stateHash(a));
     TestTrue(TEXT("Different seed, different hopper"), stateHash(other) != stateHash(a));
 
+    skipRitual(a);
     // Closing far from any toy grabs nothing and says why.
     a.claw.target = {1.f, 1.f, -1.f};
     setClawInput(a, {}, 0, false);
@@ -173,6 +176,7 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
         App lift;
         resetWorld(lift);
         startWorkshop(lift);
+        skipRitual(lift);
         Part& ball = lift.parts[0];
         ball.kind = int(ToyKind::Ball);
         lift.claw.target = {ball.pos.x, lift.claw.minHeight, ball.pos.z};
@@ -200,11 +204,14 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
     TestFalse(TEXT("Cannot buy pads with no coins"), buyUpgrade(a, Upgrade::RubberPads));
     a.workshop.coins = 30;
     TestTrue(TEXT("Buy pads"), buyUpgrade(a, Upgrade::RubberPads));
-    TestTrue(TEXT("Pads owned, level 1, coins spent"), w.owned[0] && w.padLevel == 1 && w.coins == 30 - w.upgrades[0].cost);
+    TestTrue(TEXT("Pads owned, level 1, coins spent"), w.owned[0] && w.padLevel == 1 && w.coins == 30 - w.data.upgrades[0].cost);
     TestFalse(TEXT("Cannot buy pads twice"), buyUpgrade(a, Upgrade::RubberPads));
     TestFalse(TEXT("Cannot switch to a tool you do not own"), cycleTool(a));
-    TestTrue(TEXT("Buy V-jaws switches to them"), buyUpgrade(a, Upgrade::VJaws) && w.tool == ToolKind::VJaws);
+    TestFalse(TEXT("V-jaws are not in stock on night 1"), buyUpgrade(a, Upgrade::VJaws));
+    a.workshop.cycle.day = 2;
+    TestTrue(TEXT("Buy V-jaws on night 2 switches to them"), buyUpgrade(a, Upgrade::VJaws) && w.tool == ToolKind::VJaws);
     TestTrue(TEXT("Tool cycles back to jaws"), cycleTool(a) && w.tool == ToolKind::Jaws);
+    a.workshop.cycle.day = 1;
 
     // Packing: a needed toy that lands in the box counts; the last one completes the order and pays.
     a.workshop.coins = 0;
@@ -217,7 +224,7 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
     TestEqual(TEXT("Neat, drop-free order of two blocks pays 2 + 2 star coins"), w.coins, 4);
     TestTrue(TEXT("Three stars, one order done"), w.lastStars == 3 && w.ordersDone == 1);
     TestEqual(TEXT("Order #2 is written"), w.order.number, 2);
-    TestTrue(TEXT("Balls unlock with order #2 and appear in it"), w.order.need[int(ToyKind::Ball)] >= 1);
+    TestTrue(TEXT("Night 1 orders only blocks"), w.order.items() >= 2 && w.order.need[int(ToyKind::Block)] == w.order.items());
     TestTrue(TEXT("Packed toys go back to the hopper"), a.parts[0].state == PART_TABLE && !a.parts[0].packed);
 
     // A toy the order does not need is set down beside the box.
@@ -234,39 +241,186 @@ bool FOrderNo1Workshop::RunTest(const FString&) {
     return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOrderNo1Playthrough,"RoboCell.Core.Game.Playthrough",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOrderNo1Day,"RoboCell.Core.Game.Day",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
-bool FOrderNo1Playthrough::RunTest(const FString&) {
+bool FOrderNo1Day::RunTest(const FString&) {
     App a;
     resetWorld(a);
     startWorkshop(a);
-    int firstCoin = -1, firstBuy = -1;
-    const int steps = Play(a, 6, 60 * 60 * 8, &firstCoin, &firstBuy);
     const auto& w = a.workshop;
-    AddInfo(FString::Printf(TEXT("Pilot: %d orders in %.1f s, coins %d, grips %d, slips %d, drops %d, first coin %.1f s, pads at %.1f s"),
-        w.ordersDone, steps / 60.f, w.coins, w.grips, w.slips, w.drops, firstCoin / 60.f, firstBuy / 60.f));
-    if (w.ordersDone < 6) {
+    const auto& c = w.cycle;
+    TestTrue(TEXT("Night 1 opens with the morning ritual"), c.day == 1 && c.phase == DayPhase::Morning);
+    TestTrue(TEXT("The first order is already on the board"), w.order.number == 1 && w.order.items() == 2);
+    TestTrue(TEXT("Night 1 opens with the job listing and M.'s lamp note"),
+        w.story.fired.size() == 2 && beatFired(w, "listing") && beatFired(w, "note_lamp"));
+    {
+        App m = a;
+        const Vec3 before = m.claw.target;
+        setClawInput(m, {1, 0, 0}, 1, false);
+        for (int i = 0; i < 30; ++i) updateSimulation(m, 1.f / 60);
+        clawGrip(m);
+        TestTrue(TEXT("The claw holds still during the ritual and does not grip"),
+            (m.claw.target - before).length() < 1e-4f && m.arm.theta[J_GRIPPER] > .5f && m.workshop.grips == 0);
+    }
+    {
+        App m = a;
+        for (int i = 0; i < int(dayPlan(m.workshop).ritualSeconds * 60) + 2; ++i) updateSimulation(m, 1.f / 60);
+        TestTrue(TEXT("The ritual ends by itself"), m.workshop.cycle.phase == DayPhase::Shift);
+    }
+    skipRitual(a);
+    TestTrue(TEXT("Skipping the ritual starts the shift"), c.phase == DayPhase::Shift);
+    TestFalse(TEXT("V-jaws are not in stock on night 1"), buyUpgrade(a, Upgrade::VJaws));
+
+    const int plan = dayPlan(w).orders;
+    for (int i = 0; i < plan - 1; ++i) TestTrue(TEXT("Night 1 order packs"), PackOrder(a));
+    TestTrue(TEXT("The first coin brings M.'s note"), beatFired(w, "note_first_coin"));
+    TestTrue(TEXT("The shift runs until its last order"), c.phase == DayPhase::Shift);
+    {
+        App billed = a;
+        billed.claw.travel += 1000;
+        PackOrder(billed);
+        const Receipt& r = billed.workshop.cycle.today;
+        TestEqual(TEXT("A long night's bill is capped at its share of the earnings"),
+            r.electricity, int(std::floor(float(r.earned) * billed.workshop.data.electricityShare)));
+        App broke = a;
+        broke.claw.travel += 1000;
+        broke.workshop.coins = 0;
+        PackOrder(broke);
+        TestTrue(TEXT("The bill never puts you in debt"), broke.workshop.coins >= 0 &&
+            broke.workshop.cycle.today.electricity <= broke.workshop.cycle.today.earned);
+    }
+    const int before = w.coins;
+    TestTrue(TEXT("The last order packs"), PackOrder(a));
+    TestTrue(TEXT("After its orders the night turns to evening"), c.phase == DayPhase::Evening);
+    const Receipt& r = c.today;
+    TestEqual(TEXT("The receipt counts the night's orders"), r.orders, plan);
+    TestEqual(TEXT("Neat, drop-free boxes earn three stars each"), r.stars, 3 * plan);
+    TestEqual(TEXT("No claw travel, no electricity"), r.electricity, 0);
+    TestTrue(TEXT("Coins add up"), w.coins == before + w.lastPayout - r.electricity && r.net() == r.earned - r.electricity);
+    TestTrue(TEXT("Night 1 closes with a notebook page"), beatFired(w, "page_grips"));
+    {
+        App m = a;
+        const int number = m.workshop.order.number;
+        clawGrip(m);
+        for (int i = 0; i < 120; ++i) updateSimulation(m, 1.f / 60);
+        TestTrue(TEXT("The evening waits for the player: no grip, no new order"),
+            m.workshop.cycle.phase == DayPhase::Evening && m.workshop.grips == 0 && m.workshop.order.number == number);
+    }
+
+    nextDay(a);
+    TestTrue(TEXT("Night 2 opens with a new morning"), c.day == 2 && c.phase == DayPhase::Morning && c.ordersToday == 0 && c.today.orders == 0);
+    TestTrue(TEXT("Balls arrive on night 2 and appear in its first order"),
+        toyAvailable(w, ToyKind::Ball) && w.order.need[int(ToyKind::Ball)] >= 1);
+    int balls = 0;
+    for (const Part& p : a.parts) balls += p.state == PART_TABLE && p.kind == int(ToyKind::Ball);
+    TestTrue(TEXT("The fresh hopper holds the balls the order needs"), balls >= w.order.need[int(ToyKind::Ball)]);
+    TestTrue(TEXT("Night 2's note fires, and the dock stays shut"), beatFired(w, "note_balls") && !storyWorld(w, "dock"));
+    skipRitual(a);
+    TestTrue(TEXT("V-jaws are in stock on night 2"), upgradeAvailable(w, Upgrade::VJaws));
+    for (int i = 0; i < 2; ++i) PackOrder(a);
+    TestFalse(TEXT("The tea note waits for the third box"), beatFired(w, "note_tea"));
+    PackOrder(a);
+    TestTrue(TEXT("The tea note comes with the third box"), beatFired(w, "note_tea"));
+    while (c.phase == DayPhase::Shift && PackOrder(a)) {}
+    TestEqual(TEXT("Night 2 has its own length"), c.today.orders, dayPlan(w).orders);
+    nextDay(a);
+    TestTrue(TEXT("Night 3: the dock opens"), c.day == 3 && storyWorld(w, "dock"));
+
+    a.workshop.cycle.day = 9;
+    TestEqual(TEXT("Days past the table repeat its last row"), dayPlan(w).orders, w.data.days.back().orders);
+    a.workshop.cycle.day = 3;
+    std::vector<int> sorted = w.story.fired;
+    std::sort(sorted.begin(), sorted.end());
+    TestTrue(TEXT("Each beat fires once"), std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOrderNo1Playthrough,"RoboCell.Core.Game.Playthrough",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FOrderNo1Playthrough::RunTest(const FString&) {
+    // The scripted player plays nights 1-3 through claw inputs only, buying upgrades as soon as it can.
+    auto play = [](App& a, int budget, int* firstCoin, int* firstBuy, int* vjawsDay, int* ballsOnNightOne,
+                   int* ballsFirstOnNightTwo, Receipt* receipts, float* travel, int* eveningStep) {
+        Pilot pilot;
+        int steps = 0;
+        float travelAtStart = 0;
+        for (; steps < budget; ++steps) {
+            const auto& w = a.workshop;
+            if (w.cycle.day == 3 && w.cycle.phase == DayPhase::Evening) break;
+            const int coins = w.coins, day = w.cycle.day;
+            const bool pads = w.owned[0], vjaws = w.owned[1];
+            const DayPhase phase = w.cycle.phase;
+            applyPilot(a, pilotStep(a, pilot));
+            updateSimulation(a, 1.f / 60);
+            if (!firstCoin) continue;
+            if (*firstCoin < 0 && w.coins > coins) *firstCoin = steps;
+            if (*firstBuy < 0 && w.owned[0] && !pads) *firstBuy = steps;
+            if (!vjaws && w.owned[1]) *vjawsDay = w.cycle.day;
+            if (w.cycle.day == 1) *ballsOnNightOne += w.order.need[int(ToyKind::Ball)];
+            if (w.cycle.day == 2 && day == 1) *ballsFirstOnNightTwo = w.order.need[int(ToyKind::Ball)];
+            if (phase == DayPhase::Shift && w.cycle.phase == DayPhase::Evening) {
+                receipts[w.cycle.day - 1] = w.cycle.today;
+                travel[w.cycle.day - 1] = a.claw.travel - travelAtStart;
+                travelAtStart = a.claw.travel;
+                eveningStep[w.cycle.day - 1] = steps;
+            }
+        }
+        return steps;
+    };
+    App a;
+    resetWorld(a);
+    startWorkshop(a);
+    int firstCoin = -1, firstBuy = -1, vjawsDay = 0, ballsOnNightOne = 0, ballsFirstOnNightTwo = -1, evening[3]{};
+    Receipt receipts[3];
+    float travel[3]{};
+    const int steps = play(a, 60 * 60 * 40, &firstCoin, &firstBuy, &vjawsDay, &ballsOnNightOne, &ballsFirstOnNightTwo, receipts, travel, evening);
+    const auto& w = a.workshop;
+    for (int d = 0; d < 3; ++d)
+        AddInfo(FString::Printf(TEXT("Night %d: %d orders, %d stars, earned %d, electricity %d (travel %.0f units), evening at %.1f s"),
+            d + 1, receipts[d].orders, receipts[d].stars, receipts[d].earned, receipts[d].electricity, travel[d], evening[d] / 60.f));
+    AddInfo(FString::Printf(TEXT("Pilot: %d orders in %.1f s, coins %d, grips %d, slips %d, drops %d, first coin %.1f s, pads at %.1f s, V-jaws on night %d"),
+        w.ordersDone, steps / 60.f, w.coins, w.grips, w.slips, w.drops, firstCoin / 60.f, firstBuy / 60.f, vjawsDay));
+    if (!(w.cycle.day == 3 && w.cycle.phase == DayPhase::Evening)) {
         Pilot probe;
         const PilotCommand next = pilotStep(a, probe);
         const Vec3 t = a.claw.target, tip = a.pose.tip;
         const Part* toy = probe.toy >= 0 ? &a.parts[probe.toy] : nullptr;
-        AddInfo(FString::Printf(TEXT("Stuck: order %d need %d/%d/%d/%d have %d/%d/%d/%d; target (%.3f %.3f %.3f) tip y %.3f vel %.3f; toy %d kind %d at (%.3f %.3f) state %d; move (%.2f %.2f %.2f) roll %d grip %d; halted %d colliding %d msg '%s'"),
-            w.order.number, w.order.need[0], w.order.need[1], w.order.need[2], w.order.need[3], w.order.have[0], w.order.have[1], w.order.have[2], w.order.have[3],
+        AddInfo(FString::Printf(TEXT("Stuck: night %d phase %d order %d need %d/%d/%d/%d have %d/%d/%d/%d; target (%.3f %.3f %.3f) tip y %.3f vel %.3f; toy %d kind %d at (%.3f %.3f) state %d; move (%.2f %.2f %.2f) roll %d grip %d; halted %d colliding %d msg '%s'"),
+            w.cycle.day, int(w.cycle.phase), w.order.number, w.order.need[0], w.order.need[1], w.order.need[2], w.order.need[3], w.order.have[0], w.order.have[1], w.order.have[2], w.order.have[3],
             t.x, t.y, t.z, tip.y, a.claw.velocity.length(), probe.toy, toy ? toy->kind : -1, toy ? toy->pos.x : 0.f, toy ? toy->pos.z : 0.f, toy ? toy->state : -1,
             next.move.x, next.move.y, next.move.z, next.roll, next.grip, a.arm.halted, a.arm.colliding, UTF8_TO_TCHAR(a.message.c_str())));
     }
-    TestTrue(TEXT("The pilot packs six orders"), w.ordersDone >= 6);
-    TestTrue(TEXT("All four toy kinds were unlocked"), w.ordersDone >= TOY_KINDS - 1);
+    const GameData data = defaultGameData();
+    TestTrue(TEXT("The pilot reaches the end of night 3"), w.cycle.day == 3 && w.cycle.phase == DayPhase::Evening);
+    int total = 0, billed = 0;
+    for (int d = 0; d < 3; ++d) {
+        TestEqual(TEXT("Each night packs its planned orders"), receipts[d].orders, data.days[d].orders);
+        TestTrue(TEXT("Each bill is within its cap"), receipts[d].electricity >= 0 &&
+            receipts[d].electricity <= int(std::floor(float(receipts[d].earned) * data.electricityShare)));
+        total += data.days[d].orders;
+        billed += receipts[d].electricity;
+    }
+    TestEqual(TEXT("Every planned order was packed"), w.ordersDone, total);
+    TestTrue(TEXT("The electricity line shows up on the receipts"), billed > 0);
     TestTrue(TEXT("First coins within a minute (docs/12 §11)"), firstCoin >= 0 && firstCoin < 60 * 60);
     TestTrue(TEXT("First upgrade within four minutes (docs/12 §11)"), firstBuy >= 0 && firstBuy < 60 * 60 * 4);
+    TestEqual(TEXT("No balls are ordered on night 1"), ballsOnNightOne, 0);
+    TestTrue(TEXT("Balls arrive in night 2's first order"), ballsFirstOnNightTwo >= 1);
+    TestEqual(TEXT("V-jaws are bought on night 2, when they come in stock (docs/12 §10)"), vjawsDay, 2);
     TestEqual(TEXT("The arm never collided"), a.collisionCount, 0);
     TestTrue(TEXT("Careful play does not drop toys"), w.drops == 0);
+    const char* expected[] = {"listing", "note_lamp", "note_first_coin", "page_grips", "note_balls", "note_tea",
+                              "page_round", "note_truck", "page_rhythm"};
+    TestEqual(TEXT("Every Act I beat for nights 1-3 fired"), int(w.story.fired.size()), int(UE_ARRAY_COUNT(expected)));
+    for (int i = 0; i < int(UE_ARRAY_COUNT(expected)) && i < int(w.story.fired.size()); ++i)
+        TestEqual(TEXT("Beats fire in story order"), FString(UTF8_TO_TCHAR(w.data.beats[w.story.fired[i]].id.c_str())),
+            FString(UTF8_TO_TCHAR(expected[i])));
     for (const Part& p : a.parts) TestTrue(TEXT("Every toy stays a toy"), p.kind >= 0 && p.kind < TOY_KINDS);
 
     App again;
     resetWorld(again);
     startWorkshop(again);
-    Play(again, 6, steps);
+    play(again, steps, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
     TestEqual(TEXT("The same inputs give the same factory, bit for bit"), stateHash(again), stateHash(a));
     return !HasAnyErrors();
 }

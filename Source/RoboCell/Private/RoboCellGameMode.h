@@ -40,7 +40,15 @@ public:
     UFUNCTION(Exec) void RoboCellRename(const FString& Name);
     // Order No. 1 claw mode (docs/12 §8).
     bool ShopOpen=false;
+    // Story beats as the presentation sees them: cards still to read, the latest notebook page, a short toast.
+    TArray<int> UnreadCards;
+    int LatestPage=-1, LatestPageDay=0;
+    FString Toast;
+    float ToastTime=0;
 private:
+    void ProcessStory();
+    bool RitualView(FVector& Eye,FRotator& Rotation) const;
+    int SeenBeats=0;
     void UpdateClaw();
     bool ClawPress(FName Action);
     bool StepWorkshopCheck();

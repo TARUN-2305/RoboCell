@@ -98,10 +98,19 @@ void ARoboCellEnvironment::Tick(float Dt) {
     for (const auto& Entry:Movers) {
         const auto* Motion=Layout->Motions.Find(Entry.Key);
         if (!Motion) continue;
+        if (const auto* Hold=Holds.Find(Entry.Key)) {
+            Entry.Value->SetRelativeLocationAndRotation(Motion->Pivot+Motion->Travel*Hold->Key,FRotator::ZeroRotator);
+            if (Entry.Value->IsVisible()!=Hold->Value) Entry.Value->SetVisibility(Hold->Value,true);
+            continue;
+        }
         FVector Position=Motion->Pivot+Motion->Travel*FMath::Sin(Seconds*Motion->Frequency);
         float Yaw=Seconds*Motion->YawRate;
         if (Entry.Key.ToString().StartsWith(TEXT("Arm"))) Yaw=27*FMath::Sin(Seconds*Motion->Frequency);
         if (Entry.Key=="Rain") Position.Z-=FMath::Fmod(Seconds*550.f,120.f);
         Entry.Value->SetRelativeLocationAndRotation(Position,FRotator(0,Yaw,0));
     }
+}
+
+void ARoboCellEnvironment::HoldMotion(FName Motion,float Phase,bool bVisible) {
+    if (Movers.Contains(Motion)) Holds.Add(Motion,TPair<float,bool>(Phase,bVisible));
 }

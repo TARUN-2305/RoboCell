@@ -1,8 +1,10 @@
-// Workshop.h - Order No. 1 grab prototype (docs/12 §6-§11): claw control, the hopper, the order box,
-// coins and the first upgrades. All state lives in App so replays and the state hash cover it.
+// Workshop.h - Order No. 1 (docs/12 §6-§13): claw control, the hopper, the order box, coins, upgrades, the day cycle
+// and story beats. All state lives in App so replays and the state hash cover it.
 #pragma once
 #include <string>
+#include <vector>
 #include "RoboCell/game/Toys.h"
+#include "RoboCell/game/Day.h"
 
 namespace RoboCell {
 struct App;
@@ -18,6 +20,7 @@ struct ClawState {
     bool autoLift = false;          // raises gently after a grip until carry height or new vertical input
     float roll = 0;                 // tool-flange roll (deg) on top of the base yaw
     float acceleration = 0;         // last step's acceleration magnitude (transit-slip check)
+    float travel = 0;               // total tool-tip travel (units); the evening electricity line
     // Tunables (docs/12 §7): speeds in units/s, accelerations in units/s^2.
     float speed = 2.6f, gentleSpeed = 1.1f, accel = 14, gentleAccel = 4.5f, rollSpeed = 90;
     float minReach = .9f, maxReach = 3.55f, minHeight = .12f, maxHeight = 2.2f, carryHeight = 1.0f;
@@ -26,6 +29,7 @@ struct ClawState {
 
 struct Order {
     int number = 0;
+    int shop = 0;           // which toy shop sent it (names live in the DataAsset)
     int need[TOY_KINDS]{};
     int have[TOY_KINDS]{};
     bool dropped = false;   // a toy slipped or was dropped outside the box during this order
@@ -35,20 +39,35 @@ struct Order {
 };
 
 enum class Upgrade : uint8_t { RubberPads, VJaws, Count };
-struct UpgradeSpec { const char* id; const char* name; int cost; };
+struct UpgradeSpec { std::string id; std::string name; int cost = 0; int fromDay = 1; };
+
+// Everything a designer tunes (docs/12 §9-§13). The runtime fills it from the DA_OrderNo1 DataAssets
+// (Tools/game_data.py); Core tests use these defaults, and RoboCell.Sim.GameData fails if the two drift apart.
+struct GameData {
+    ToyCatalog catalog = defaultToyCatalog();
+    UpgradeSpec upgrades[int(Upgrade::Count)] = {{"pads", "Rubber pads", 8, 1}, {"vjaws", "V-jaws", 20, 2}};
+    int minItems = 2, maxItems = 4;    // toys per order after the first
+    int hopperToys = 10;
+    float electricityPerUnit = .02f;   // coins per unit of claw travel
+    float electricityShare = .2f;      // the bill never exceeds this share of the day's earnings
+    int shops = 5;                     // toy shops that send orders
+    std::vector<DayPlan> days;         // sorted by day
+    std::vector<StoryBeat> beats;      // in authoring order
+};
+ROBOCELLCORE_API GameData defaultGameData();
 
 struct Workshop {
     bool enabled = false;
     uint32_t seed = 7, rng = 7;
-    ToyCatalog catalog = defaultToyCatalog();
-    UpgradeSpec upgrades[int(Upgrade::Count)] = {{"pads", "Rubber pads", 8}, {"vjaws", "V-jaws", 20}};
+    GameData data = defaultGameData();
     bool owned[int(Upgrade::Count)]{};
     int padLevel = 0;
     ToolKind tool = ToolKind::Jaws;
     int coins = 0, ordersDone = 0, lastPayout = 0, lastStars = 0;
     int grips = 0, slips = 0, drops = 0;
     Order order;
-    int hopperToys = 10;
+    DayCycle cycle;
+    StoryState story;
     Vec3 boxPos{-1.6f, 0, -2.0f};
     float boxHalf = .5f, boxFloor = .04f;
     Vec3 hopperMin{1.5f, 0, -1.35f}, hopperMax{3.1f, 0, 1.35f};   // every spot within claw reach
@@ -58,7 +77,15 @@ struct Workshop {
     unsigned tagSerial = 0;
 };
 
-ROBOCELLCORE_API void startWorkshop(App& a);
+ROBOCELLCORE_API void configureGame(App& a, const GameData& data);   // before startWorkshop
+ROBOCELLCORE_API void startWorkshop(App& a);                          // night 1, morning
+ROBOCELLCORE_API void skipRitual(App& a);                             // morning -> shift
+ROBOCELLCORE_API void nextDay(App& a);                                // evening -> the next morning
+ROBOCELLCORE_API const DayPlan& dayPlan(const Workshop& w);
+ROBOCELLCORE_API bool toyAvailable(const Workshop& w, ToyKind k);
+ROBOCELLCORE_API bool upgradeAvailable(const Workshop& w, Upgrade u);
+ROBOCELLCORE_API bool beatFired(const Workshop& w, const std::string& id);
+ROBOCELLCORE_API bool storyWorld(const Workshop& w, const std::string& world);   // has a fired beat made this change?
 ROBOCELLCORE_API void setClawInput(App& a, const Vec3& move, int roll, bool gentle);
 ROBOCELLCORE_API void clawGrip(App& a);                 // close on the toy below, or open and release
 ROBOCELLCORE_API bool buyUpgrade(App& a, Upgrade u);

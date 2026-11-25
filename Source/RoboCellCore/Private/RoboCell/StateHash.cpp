@@ -45,14 +45,19 @@ uint64_t stateHash(const App& a) {
     d.add(a.shiftScore.incidents); d.add(a.shiftScore.bypassCredited); d.add(a.shiftScore.bypassParts);
     if (a.claw.enabled) {
         d.add(a.claw.target); d.add(a.claw.velocity); d.add(a.claw.input); d.add(a.claw.roll);
-        d.add(a.claw.rollInput); d.add(a.claw.gentle); d.add(a.claw.autoLift);
+        d.add(a.claw.rollInput); d.add(a.claw.gentle); d.add(a.claw.autoLift); d.add(a.claw.travel);
     }
     if (a.workshop.enabled) {
         const auto& w=a.workshop;
         d.add(w.rng); d.add(w.coins); d.add(w.ordersDone); d.add(w.padLevel); d.add(int(w.tool));
         d.add(w.grips); d.add(w.slips); d.add(w.drops);
         for (bool owned:w.owned) d.add(owned);
-        d.add(w.order.number); d.add(w.order.dropped); d.add(w.order.neat);
+        d.add(w.order.number); d.add(w.order.shop); d.add(w.order.dropped); d.add(w.order.neat);
+        const auto& c=w.cycle;
+        d.add(c.day); d.add(int(c.phase)); d.add(c.phaseTime); d.add(c.ordersToday);
+        d.add(c.today.orders); d.add(c.today.stars); d.add(c.today.earned); d.add(c.today.electricity);
+        d.add(uint32_t(w.story.fired.size()));
+        for (int beat:w.story.fired) d.add(beat);
         for (int k=0;k<TOY_KINDS;++k) { d.add(w.order.need[k]); d.add(w.order.have[k]); }
         for (const auto& p:a.parts) { d.add(p.kind); d.add(p.yaw); d.add(p.gripLimit); d.add(p.packed); }
     }

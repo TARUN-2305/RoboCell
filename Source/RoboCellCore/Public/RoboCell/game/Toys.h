@@ -2,6 +2,7 @@
 // Pure rules, no state: every grab outcome is a deterministic function of where and how the player grabbed.
 #pragma once
 #include <cstdint>
+#include <string>
 #include "RoboCell/math/Vec3.h"
 
 namespace RoboCell {
@@ -12,8 +13,8 @@ constexpr int TOY_KINDS = int(ToyKind::Count);
 constexpr int TOOL_KINDS = int(ToolKind::Count);
 
 struct ToySpec {
-    const char* id;
-    const char* name;
+    std::string id;
+    std::string name;
     float halfWidth;        // half the jaw-closing width (world units, 1 = 50 cm)
     float height;           // body height above its base
     float massKg;
@@ -22,10 +23,11 @@ struct ToySpec {
     float yawPeriod;        // grasp symmetry in degrees (90 block, 180 duck); 0 = any angle (ball)
     float yawTolerance;     // yaw error at which the grip is lost
     int coins;
+    int fromDay = 1;        // the first day this toy can be ordered (docs/12 §9)
 };
 struct ToolSpec {
-    const char* id;
-    const char* name;
+    std::string id;
+    std::string name;
     float fit[TOY_KINDS];   // 0..1, how well this end effector suits each toy
     bool takesPads;         // rubber pads improve it
 };

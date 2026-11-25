@@ -17,11 +17,17 @@ $labFlags=[ordered]@{
 $cellCameras=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam')
 $factoryMarks=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam','Hall_Wide','ControlRoom_View','Dock_Exterior','Operator_FirstPerson_ZoneEdge','Night_Theme_Cell','Rain_Theme_Dock')
 # Order No. 1 grab prototype (docs/12): flags per mark; all run on the factory map with -OrderNo1.
+# -RitualAt pins the morning ritual clock, -PilotTo=<night>:<Morning|Shift|Evening> plays the scripted player to a moment,
+# -EveningAt pins the evening (the truck), -ShowCards keeps story cards on screen.
 $gameFlags=[ordered]@{
-    Game_Night1=@('-GhostAt=3.6')
-    Game_Hover=@('-Pilot=150')
+    Game_Morning=@('-RitualAt=1.2','-ShowCards')
+    Game_Night1=@('-GhostAt=3.6','-RitualAt=6')
+    Game_Hover=@('-Pilot=115')
     Game_Carry=@('-Pilot=330')
-    Game_Letter=@('-Letter')
+    Game_Letter=@('-Letter','-RitualAt=9','-NoHud')
+    Game_Receipt=@('-PilotTo=1:Evening')
+    Game_Board=@('-PilotTo=3:Morning','-RitualAt=1.5')
+    Game_Dock=@('-PilotTo=3:Evening','-EveningAt=6','-NoHud')
 }
 $marks=if ($Game) { $gameFlags.Keys } elseif ($Factory) { $factoryMarks } elseif ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost','Program_Puzzle' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
 if (!$Camera) { $Camera=@($marks) }
@@ -31,7 +37,7 @@ foreach ($mark in $Camera) {
     $output="$Repo/docs/reviews/$gate/$mark.png"
     $start=[DateTime]::UtcNow
     $map=if ($Factory -or $Game) { '/Game/RoboCell/Maps/L_Factory_Persistent' } else { '/Game/RoboCell/Maps/L_TestCell' }
-    $argsForShot=@($Project,$map,'-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$(if ($mark -eq 'Rain_Theme_Dock') { 'Dock_Exterior' } else { $mark })","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
+    $argsForShot=@($Project,$map,'-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$(if ($mark -in 'Rain_Theme_Dock','Game_Dock') { 'Dock_Exterior' } else { $mark })","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
     if ($Game) { $argsForShot+=@('-GameShot','-OrderNo1','-Theme=Night')+$gameFlags[$mark] }
     elseif ($Factory) {
         $argsForShot+='-FactoryShot'

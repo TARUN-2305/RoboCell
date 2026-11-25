@@ -20,5 +20,10 @@
 - Tool-change stand with its ~4 s cost (docs/12 §10); soft fingers, wide jaws and magnet tools; the paint bench.
 - Toys stack in the box by overlap only (no stacking heights); a toy dropped on another toy on the table interpenetrates.
 - Juice and audio: servo whine, squeak, completion ding, box flaps folding and stamping (Phase 8 with MetaSounds).
-- Day cycle (morning ritual, evening truck and receipt), the teach pendant front end and the economy pacing simulation over 20 days.
+- The teach pendant front end (day 3) and the economy pacing simulation over 20 days. The day cycle for nights 1–3 is built.
+- Naming the arm and the keeper's badge on night 1 (docs/12 §5, §13.4); the ending needs the badge name. Comes with save/load.
+- The radio that turns on at the first coin (docs/12 §14) needs audio (Phase 8, MetaSounds); M.'s first-coin note does not mention it.
+- The hall waking row by row (zone C lights, days 2–14) needs light groups in the factory layout.
+- The evening truck drives in the dark at night; a tail-light or dock lamp would make it readable from the cell.
+- Story text uses FText in DataAssets (gatherable for localisation); real String Tables if the localisation pass needs them.
 - Program 001 ghost runs on real time and plays the same opening every launch; per-act lengths come with the story-beat table.

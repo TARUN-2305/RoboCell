@@ -7,11 +7,11 @@ namespace RoboCell {
 
 ToyCatalog defaultToyCatalog() {
     ToyCatalog c;
-    //                 id        name           halfW height mass  soft  centreTol yawPer yawTol coins
-    c.toys[0] = {"block", "Wooden block", .15f, .30f, .20f, .0f, .14f, 90, 50, 1};
-    c.toys[1] = {"ball",  "Ball",         .16f, .32f, .15f, .1f, .12f,  0,  0, 2};
-    c.toys[2] = {"duck",  "Rubber duck",  .12f, .30f, .10f, .3f, .11f, 180, 45, 2};
-    c.toys[3] = {"bear",  "Plush bear",   .15f, .42f, .12f, .8f, .12f, 180, 70, 3};
+    //                 id        name           halfW height mass  soft  centreTol yawPer yawTol coins fromDay
+    c.toys[0] = {"block", "Wooden block", .15f, .30f, .20f, .0f, .14f, 90, 50, 1, 1};
+    c.toys[1] = {"ball",  "Ball",         .16f, .32f, .15f, .1f, .12f,  0,  0, 2, 2};
+    c.toys[2] = {"duck",  "Rubber duck",  .12f, .30f, .10f, .3f, .11f, 180, 45, 2, 4};
+    c.toys[3] = {"bear",  "Plush bear",   .15f, .42f, .12f, .8f, .12f, 180, 70, 3, 10};
     //                  id            name                block ball duck bear   pads
     c.tools[0] = {"jaws",   "Old jaws",      {.95f, .58f, .75f, .55f}, true};
     c.tools[1] = {"vjaws",  "V-jaws",        {.60f, .95f, .55f, .35f}, true};
