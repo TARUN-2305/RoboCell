@@ -4,6 +4,10 @@
 #include "NiagaraSystem.h"
 #include "RoboCell/arm/PoseDiagnostics.h"
 #include "RoboCellSimSubsystem.h"
+#include "RoboCellReplaySubsystem.h"
+#include "TeachProgram.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
 #include "Camera/CameraActor.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -77,7 +81,11 @@ void ARoboCellPlayerController::SetupInputComponent() {
     Map(TEXT("TwoTier"),EKeys::F10); Map(TEXT("Interlocks"),EKeys::F11);
     Map(TEXT("Door"),EKeys::Semicolon); Map(TEXT("LogEvents"),EKeys::Apostrophe); Map(TEXT("Bypass"),EKeys::Backslash);
     Map(TEXT("Traffic"),EKeys::Zero);
+    Map(TEXT("Conveyor"),EKeys::Comma); Map(TEXT("Scan"),EKeys::Period);
+    Map(TEXT("FaultSelect"),EKeys::Tab); Map(TEXT("InjectFault"),EKeys::F12);
+    Map(TEXT("PhysicalDrops"),EKeys::Multiply); Map(TEXT("ClearFault"),EKeys::BackSpace); Map(TEXT("Energy"),EKeys::Slash);
     Map(TEXT("Feedback"),EKeys::Nine);
+    Map(TEXT("Ghost"),EKeys::Q);
     Map(TEXT("Profile"),EKeys::F6);
     Map(TEXT("ConfiguredLimits"),EKeys::F4);
     Map(TEXT("LineAlgorithm"),EKeys::F2); Map(TEXT("ClipAlgorithm"),EKeys::F3);
@@ -118,7 +126,7 @@ void ARoboCellPlayerController::BeginPlay() {
         if (FParse::Param(Cmd,TEXT("GuardStation")) || FParse::Param(Cmd,TEXT("Traffic"))) {
             Press("LogEvents"); Press("TwoTier"); Press("Interlocks");
             if (FParse::Param(Cmd,TEXT("Traffic"))) { Press("Traffic"); Press("Traffic"); Press("Traffic"); }
-            else { Press("Emergency"); Press("ReleaseStop"); }
+            else { Sim->Queue({ECellAction::OperatorMove,0,{1.5f,0,0}}); Press("Emergency"); Press("ReleaseStop"); }
             Sim->Advance(1);
             LabVisible=false;
             if (FParse::Param(Cmd,TEXT("GuardStation"))) {
@@ -128,6 +136,29 @@ void ARoboCellPlayerController::BeginPlay() {
                 Focus=CellPosition({1.f,-1.f,-1.5f});
                 Distance=1550; Yaw=-70; Pitch=43;
             }
+        }
+        if (FParse::Param(Cmd,TEXT("PhysicalGrasp"))) {
+            Press("PhysicalDrops"); Sim->Advance(1);
+            LabVisible=false;
+            Focus=CellPosition(Sim->State().parts.front().pos);
+            Focus.Z+=28;
+            Distance=285;
+        }
+        if (FParse::Param(Cmd,TEXT("TeachGhost"))) {
+            // Ghost at a recorded waypoint reaching out (base 50, shoulder 45 deg) while the real arm
+            // stands at base -60, shoulder 65 deg.
+            LabVisible=true;
+            Press("J1"); for (int I=0;I<25;++I) Press("More");
+            Press("J2"); for (int I=0;I<15;++I) Press("Less");
+            Press("Record");
+            for (int I=0;I<10;++I) Press("More");
+            Press("J1"); for (int I=0;I<55;++I) Press("Less");
+            Press("Ghost"); Sim->Advance(1);
+            Focus=FVector(0,0,80); Distance=640; Yaw=-100; Pitch=30;
+        }
+        if (FParse::Param(Cmd,TEXT("Feed"))) {
+            Press("Conveyor"); Sim->Advance(1);
+            LabVisible=false;
         }
         if (FParse::Param(Cmd,TEXT("Motion"))) {
             Press("ConfiguredLimits"); Press("Profile");
@@ -174,11 +205,57 @@ void ARoboCellPlayerController::BeginPlay() {
         }
     }
 }
+// Teach 2.0, telemetry and replay controls (Lab only). Shift edits the program; Ctrl adjusts
+// playback, telemetry and replay. Returning true consumes the key.
+bool ARoboCellPlayerController::LabShortcut(FName K,bool Shift,bool Ctrl) {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (Shift && !Ctrl) {
+        if (K=="Record") Sim->Queue({ECellAction::TeachReplace});
+        else if (K=="Clear") Sim->Queue({ECellAction::TeachDelete});
+        else if (K=="Playback") Sim->Queue({ECellAction::TeachStep});
+        else return false;
+        return true;
+    }
+    if (Ctrl && !Shift) {
+        if (K=="Previous" || K=="Next") Sim->Queue({ECellAction::TeachSelect,K=="Next"?1:-1});
+        else if (K=="Less" || K=="More") Sim->Queue({ECellAction::TeachSpeed,K=="More"?1:-1});
+        else if (K=="MapIn" || K=="MapOut") Sim->Queue({ECellAction::TeachLoops,K=="MapIn"?1:-1});
+        else if (K=="Record") Sim->Queue({ECellAction::Telemetry});
+        else if (K=="Elbow") Sim->Queue({ECellAction::TelemetryExport});
+        else if (K=="Reset") ToggleReplayRecording();
+        else if (K=="Auto") ToggleReplayPlayback();
+        else return false;
+        return true;
+    }
+    return false;
+}
+void ARoboCellPlayerController::RoboCellRename(const FString& Name) {
+    GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Queue({ECellAction::TeachRename,0,{},Name});
+}
+void ARoboCellPlayerController::ToggleReplayRecording() {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
+    if (Replay->Mode()==URoboCellReplaySubsystem::EMode::Recording) {
+        Replay->StopRecording(*Sim);
+        Sim->Notify("Replay recorded. Ctrl+Space plays it back");
+    } else if (Replay->StartRecording(*Sim)) Sim->Notify("Recording inputs for replay");
+    else Sim->Notify("Stop the replay before recording");
+}
+void ARoboCellPlayerController::ToggleReplayPlayback() {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
+    if (Replay->Mode()==URoboCellReplaySubsystem::EMode::Playing) { Replay->StopPlayback(); Sim->Notify("Replay stopped"); }
+    else if (Replay->StartPlayback(*Sim)) Sim->Notify("Replaying recorded inputs");
+    else Sim->Notify(Replay->Mode()==URoboCellReplaySubsystem::EMode::Recording?"Stop recording first (Ctrl+R)":"Record a replay first (Ctrl+R)");
+}
 void ARoboCellPlayerController::Press(FName K) {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     auto& S=Sim->State();
     const bool Shift=IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift);
+    const bool Ctrl=IsInputKeyDown(EKeys::LeftControl)||IsInputKeyDown(EKeys::RightControl);
+    if (LabVisible && (Shift||Ctrl) && LabShortcut(K,Shift,Ctrl)) return;
     if (K=="Lab") LabVisible=!LabVisible;
+    else if (LabVisible && K=="Ghost") Sim->Queue({ECellAction::TeachPreview});
     else if (K=="Bounds") Sim->Queue({ECellAction::Bounds});
     else if (K=="Axes") Sim->Queue({ECellAction::Axes});
     else if (K=="Lighting") {
@@ -225,6 +302,13 @@ void ARoboCellPlayerController::Press(FName K) {
     else if (LabVisible && K=="LogEvents") Sim->Queue({ECellAction::LogEvents});
     else if (LabVisible && K=="Bypass") Sim->Queue({ECellAction::Bypass});
     else if (LabVisible && K=="Traffic") Sim->Queue({ECellAction::Traffic});
+    else if (LabVisible && K=="Conveyor") Sim->Queue({ECellAction::Conveyor});
+    else if (LabVisible && K=="Scan") Sim->Queue({ECellAction::Scan});
+    else if (LabVisible && K=="PhysicalDrops") Sim->Queue({ECellAction::PhysicalDrops});
+    else if (LabVisible && K=="Energy") Sim->Queue({ECellAction::Energy});
+    else if (LabVisible && K=="FaultSelect") SelectedFault=SelectedFault%int(RoboCell::CellFault::BinFull)+1;
+    else if (LabVisible && K=="InjectFault") Sim->Queue({ECellAction::InjectFault,SelectedFault});
+    else if (LabVisible && K=="ClearFault") Sim->Queue({ECellAction::ClearFault});
     else if (LabVisible && K=="Feedback") {
         FeedbackEnabled=!FeedbackEnabled;
         if (FeedbackEnabled && !ContactBurst)
@@ -371,6 +455,23 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
     }
     UpdateView();
     ++Warmup;
+    if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellDropCheck"))) {
+        auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+        const auto& S=Sim->State();
+        if (Warmup==2) {
+            Sim->Queue({ECellAction::PhysicalDrops});
+            Sim->Queue({ECellAction::Conveyor});
+            Sim->Queue({ECellAction::Profile});
+            Sim->Queue({ECellAction::Auto});
+        }
+        if (Warmup>2 && (S.fsm.state==RoboCell::FSM_DONE || Warmup>=5000)) {
+            const bool Success=S.collisionCount==0 && S.physicalLandings==9 && S.wrongBinCount==0 &&
+                S.bins[0].count==3 && S.bins[1].count==3 && S.bins[2].count==3 && Warmup<=4010;
+            UE_LOG(LogTemp,Display,TEXT("ROBOCELL_CHAOS_CHECK pass=%d settled=%d bins=%d/%d/%d wrong=%d collisions=%d frames=%d state=%d"),
+                Success,S.physicalLandings,S.bins[0].count,S.bins[1].count,S.bins[2].count,S.wrongBinCount,S.collisionCount,Warmup,S.fsm.state);
+            FPlatformMisc::RequestExitWithStatus(false,Success?0:1);
+        }
+    }
     if (Warmup==2 && FParse::Param(FCommandLine::Get(),TEXT("RoboCellWorldCheck"))) CheckWorld();
     if (!Shot.IsEmpty() && !ShotRequested && Warmup>=90) Capture();
 }
@@ -464,6 +565,20 @@ void ARoboCellPlayerController::CheckWorld() {
     const int TrapezoidTicks=TimeSort();
     Press("Reset"); Sim->Advance(1); Press("Profile"); Sim->Advance(1);
     const int SCurveTicks=TimeSort();
+    LabVisible=true;
+    Press("Reset"); Sim->Advance(1); Press("Conveyor"); Sim->Advance(1);
+    const bool Feeding=S.feed.enabled;
+    Press("Energy"); Sim->Advance(1);
+    const int FeedTicks=TimeSort();
+    const bool Conveyor=Feeding && FeedTicks>0 && FeedTicks<=ClassicTicks*1.5 && S.feed.scannedColour>=0 && S.energy.total>0;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_FEED_CHECK pass=%d ticks=%d"),Conveyor,FeedTicks);
+    Press("Reset"); Sim->Advance(1);
+    Sim->Queue({ECellAction::InjectFault,int(CellFault::Jam)}); Press("Auto"); Sim->Advance(3);
+    bool FaultRecovery=S.feed.active==CellFault::Jam && S.fsm.state==FSM_FAULT;
+    Press("ClearFault"); Sim->Advance(180);
+    FaultRecovery=FaultRecovery && S.feed.active==CellFault::None && S.fsm.state!=FSM_FAULT;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_FAULT_CHECK recovery=%d"),FaultRecovery);
+    Press("Reset"); Sim->Advance(1); Press("Conveyor"); Sim->Advance(1);
     Press("Reset"); Sim->Advance(1); Press("PoseWarnings"); Press("AutoElbow"); Sim->Advance(1);
     const bool Assist=S.arm.warnNearLimits && S.arm.autoElbow;
     Press("Elbow"); Sim->Advance(1);
@@ -494,7 +609,99 @@ void ARoboCellPlayerController::CheckWorld() {
     const bool Motion=GuardCheck && Feedback && Registered && S.registeredBoxes.empty() && Assist && !S.arm.autoElbow && Speed && ClassicTicks>0 && TrapezoidTicks>0 && SCurveTicks>0 &&
         TrapezoidTicks<=ClassicTicks*1.5 && SCurveTicks<=ClassicTicks*1.5;
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_MOTION_CHECK pass=%d classic=%d trapezoid=%d scurve=%d"),Motion,ClassicTicks,TrapezoidTicks,SCurveTicks);
-    FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach && LimitSwitch && Motion)?0:1);
+    const bool TeachProgram=CheckTeachProgram();
+    const bool TelemetryExport=CheckTelemetry();
+    const bool Replayed=CheckReplay();
+    FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach && LimitSwitch && Motion && Conveyor && FaultRecovery &&
+        TeachProgram && TelemetryExport && Replayed)?0:1);
+}
+// Teach 2.0 in the running world: edit, rename, persist (JSON + SaveGame), loop playback, ghost.
+bool ARoboCellPlayerController::CheckTeachProgram() {
+    using namespace RoboCell;
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    const auto& S=Sim->State();
+    LabVisible=true;
+    Press("Reset"); Press("Clear"); Sim->Advance(1);
+    Press("J1"); Press("Record"); Press("More"); Press("Record"); Press("More"); Press("Record"); Sim->Advance(1);
+    Sim->Queue({ECellAction::TeachSelect,-1}); Sim->Queue({ECellAction::TeachDelete});
+    Sim->Queue({ECellAction::TeachLoops,1}); Sim->Queue({ECellAction::TeachSpeed,-2});
+    RoboCellRename(TEXT("Smoke Run"));
+    Sim->Advance(1);
+    const bool Edit=S.teach.waypoints.size()==2 && S.teach.waypoints[1][J_BASE]==4 && S.teach.loops==2 &&
+        S.teach.speed==.5f && S.teach.name=="Smoke Run";
+    const FString File=FPaths::ProjectSavedDir()/TEXT("Programs/Smoke Run.json");
+    const FString Slot=ProgramSlotName(S.teach);
+    Press("SaveProgram"); Press("Clear"); Press("LoadProgram"); Sim->Advance(1);
+    bool Persist=FPaths::FileExists(File) && UGameplayStatics::DoesSaveGameExist(Slot,0) &&
+        S.teach.waypoints.size()==2 && S.teach.loops==2 && S.teach.speed==.5f;
+    IFileManager::Get().Delete(*File);
+    Press("Clear"); Press("LoadProgram"); Sim->Advance(1);
+    Persist=Persist && S.teach.waypoints.size()==2;   // read back from the SaveGame slot
+    UGameplayStatics::DeleteGameInSlot(Slot,0);
+    Press("Ghost"); Sim->Advance(1);
+    bool Ghost=false;
+    for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It) { It->Refresh(); Ghost=It->GhostVisible(); }
+    Press("Ghost"); Sim->Advance(1);
+    for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It) { It->Refresh(); Ghost=Ghost && !It->GhostVisible(); }
+    Press("Playback");
+    int Moves=0, Last=-1, Ticks=0;
+    do {
+        Sim->Advance(1); ++Ticks;
+        if (S.teach.index!=Last) { ++Moves; Last=S.teach.index; }
+    } while ((S.teach.playing || S.arm.moving) && Ticks<4000);
+    const bool Playback=!S.teach.playing && S.arm.theta[J_BASE]==4 && Moves>=4;
+    Sim->Queue({ECellAction::TeachRename,0,{},TEXT("Classic")}); Press("Clear"); Press("Reset"); Sim->Advance(1);
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_TEACH_CHECK edit=%d persist=%d ghost=%d playback=%d"),Edit,Persist,Ghost,Playback);
+    return Edit && Persist && Ghost && Playback;
+}
+bool ARoboCellPlayerController::CheckTelemetry() {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    const auto& S=Sim->State();
+    Sim->Queue({ECellAction::TelemetryExport}); Sim->Advance(1);
+    bool Pass=Sim->LastTelemetryFile.IsEmpty();   // nothing recorded yet, nothing written
+    Sim->Queue({ECellAction::Telemetry}); Press("Auto"); Sim->Advance(600);
+    Sim->Queue({ECellAction::TelemetryExport}); Sim->Advance(1);
+    TArray<FString> Rows;
+    Pass=Pass && S.telemetry.enabled && FFileHelper::LoadFileToStringArray(Rows,*Sim->LastTelemetryFile) &&
+        Rows.Num()==601 && Rows[0].StartsWith(TEXT("step,time_s,Base yaw")) &&
+        Rows.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT("\"state "));});
+    if (!Sim->LastTelemetryFile.IsEmpty()) IFileManager::Get().Delete(*Sim->LastTelemetryFile);
+    Sim->Queue({ECellAction::Telemetry}); Press("Auto"); Press("Reset"); Sim->Advance(1);
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_TELEMETRY_CHECK pass=%d rows=%d"),Pass,Rows.Num());
+    return Pass;
+}
+// Record an Enhanced segment (conveyor, traffic, two-tier zone, jam + recovery, operator moves),
+// then play it back twice and require the identical final state hash both times.
+bool ARoboCellPlayerController::CheckReplay() {
+    using namespace RoboCell;
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
+    const auto& S=Sim->State();
+    LabVisible=true;
+    Press("Reset"); Sim->Advance(1);
+    if (!S.feed.enabled) { Press("Conveyor"); Sim->Advance(1); }
+    const uint64 Initial=stateHash(S);
+    ToggleReplayRecording();
+    Press("Traffic"); Press("Traffic"); Press("TwoTier"); Press("Auto"); Sim->Advance(300);
+    Sim->Queue({ECellAction::InjectFault,int(CellFault::Jam)}); Sim->Advance(120);
+    Press("ClearFault"); Sim->Advance(200);
+    for (int I=0;I<6;++I) Press("West");
+    Sim->Advance(240);
+    for (int I=0;I<6;++I) Press("East");
+    Sim->Advance(600);
+    ToggleReplayRecording();
+    const uint64 Recorded=stateHash(S);
+    bool Pass=Replay->HasRecording() && Replay->RecordedHash()==Recorded && Recorded!=Initial && Replay->LengthSteps()>1400;
+    int Matches=0;
+    for (int Run=0;Run<2;++Run) {
+        ToggleReplayPlayback();
+        Press("Zone");   // live input during playback must be ignored
+        Sim->Advance(int(Replay->LengthSteps())+5);
+        if (Replay->LastResult()==URoboCellReplaySubsystem::EResult::Matched && Replay->PlayedHash()==Recorded) ++Matches;
+    }
+    Pass=Pass && Matches==2 && S.set.safetyEnabled;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_REPLAY_CHECK pass=%d matches=%d steps=%lld hash=%016llx"),Pass,Matches,Replay->LengthSteps(),Recorded);
+    return Pass;
 }
 void ARoboCellHUD::DrawHUD() {
     Super::DrawHUD();
@@ -541,6 +748,15 @@ void ARoboCellHUD::DrawHUD() {
         DrawText(S.arm.useConfiguredLimits?TEXT("F4  Enhanced joint limits"):TEXT("F4  Classic joint limits"),Ink,32,519);
         DrawText(TEXT("F2  Line    F3  Clip    V  Stereo"),Ink,32,497);
     }
+    if (S.energy.enabled) DrawText(FString::Printf(TEXT("Energy proxy   %.2f"),S.energy.total),Ink,355,18);
+    if (PC->LabVisible && S.feed.enabled)
+        DrawText(FString::Printf(TEXT("Tab  %s    F12  Inject    Backspace  Recover"),
+            UTF8_TO_TCHAR(RoboCell::faultName(RoboCell::CellFault(PC->SelectedFault)))),Ink,355,64);
+    if (S.feed.enabled) {
+        const TCHAR* Colours[]={TEXT("Red"),TEXT("Green"),TEXT("Blue")};
+        const TCHAR* Reading=!S.feed.scan?TEXT("Disabled"):S.feed.scannedColour<0?TEXT("Waiting"):Colours[S.feed.scannedColour];
+        DrawText(FString::Printf(TEXT("Conveyor    /    Vision: %s"),Reading),Ink,355,42);
+    }
     float X=Canvas->ClipX-212;
     DrawRect(FLinearColor(.016f,.031f,.036f,.9f),X,18,192,83);
     DrawText(S.arm.halted?TEXT("SAFETY STOP"):S.set.safetyEnabled?TEXT("ZONE CLEAR"):TEXT("ZONE DISABLED"),
@@ -553,6 +769,29 @@ void ARoboCellHUD::DrawHUD() {
             const auto& Event=S.guards.events.back();
             DrawText(FString::Printf(TEXT("%.1fs  %s"),Event.tick/60.,UTF8_TO_TCHAR(RoboCell::safetyEventName(Event.event))),Ink,X+12,131);
         }
+    }
+    if (PC->LabVisible) {
+        const auto& T=S.teach;
+        const auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
+        const auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+        FString ReplayLine=TEXT("Ctrl+R  Record replay");
+        if (Replay->Mode()==URoboCellReplaySubsystem::EMode::Recording)
+            ReplayLine=FString::Printf(TEXT("REC  %.1f s"),Replay->Elapsed(*Sim)/60.);
+        else if (Replay->Mode()==URoboCellReplaySubsystem::EMode::Playing)
+            ReplayLine=FString::Printf(TEXT("Replay  %.0f%%"),100.*Replay->Elapsed(*Sim)/FMath::Max<int64>(1,Replay->LengthSteps()));
+        else if (Replay->LastResult()!=URoboCellReplaySubsystem::EResult::None)
+            ReplayLine=Replay->LastResult()==URoboCellReplaySubsystem::EResult::Matched?TEXT("Replay matched"):TEXT("Replay DIVERGED");
+        else if (Replay->HasRecording()) ReplayLine=TEXT("Ctrl+Space  Play replay");
+        const float Top=163;
+        DrawRect(FLinearColor(.016f,.031f,.036f,.94f),X,Top,192,126);
+        DrawText(FString::Printf(TEXT("Program  %s"),UTF8_TO_TCHAR(T.name.c_str())),Ink,X+12,Top+6);
+        DrawText(T.waypoints.empty()?FString(TEXT("T  Record waypoint")):
+            FString::Printf(TEXT("Point %d/%d%s"),T.selected+1,int(T.waypoints.size()),T.playing?TEXT("  playing"):TEXT("")),Ink,X+12,Top+26);
+        DrawText(FString::Printf(TEXT("Loops %d   Speed %.0f%%"),T.loops,T.speed*100),Ink,X+12,Top+46);
+        DrawText(T.preview?TEXT("Q  Ghost shown"):TEXT("Q  Ghost hidden"),Ink,X+12,Top+66);
+        DrawText(S.telemetry.enabled?FString::Printf(TEXT("Telemetry  %d samples"),int(S.telemetry.size())):
+            FString(TEXT("Ctrl+T  Telemetry off")),Ink,X+12,Top+86);
+        DrawText(ReplayLine,Replay->LastResult()==URoboCellReplaySubsystem::EResult::Diverged?FLinearColor(1,.35f,.25f):Ink,X+12,Top+106);
     }
     DrawText(FString::Printf(TEXT("Contact  %.1f N"),S.force.smooth),Ink,X+12,49);
     DrawRect(FLinearColor(.2f,.24f,.25f),X+12,77,168,8);

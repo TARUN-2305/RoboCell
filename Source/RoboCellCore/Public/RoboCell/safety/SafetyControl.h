@@ -19,6 +19,7 @@ struct ROBOCELLCORE_API SafetyControl {
     StopStage emergency=StopStage::Ready;
     StackLight light=StackLight::Green;
     std::deque<TimedSafetyEvent> events;
+    uint64_t recorded=0;              // total events ever logged (the deque keeps the latest 1024)
     void update(float distance,float radius,bool zoneEnabled,bool curtain);
     void pressEmergency();
     bool release();

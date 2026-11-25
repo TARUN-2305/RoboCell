@@ -29,4 +29,27 @@ if not unreal.EditorAssetLibrary.does_asset_exist(spark_path):
         raise RuntimeError(f"Could not generate {spark_path} from {source}")
     if not unreal.EditorAssetLibrary.save_asset(spark_path):
         raise RuntimeError(f"Could not save {spark_path}")
+# Translucent unlit material for the Teach 2.0 ghost arm (Color and Opacity are runtime parameters).
+ghost_path = "/Game/RoboCell/Materials/M_Ghost"
+if not unreal.EditorAssetLibrary.does_asset_exist(ghost_path):
+    material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        "M_Ghost", "/Game/RoboCell/Materials", unreal.Material, unreal.MaterialFactoryNew()
+    )
+    if not material:
+        raise RuntimeError(f"Could not create {ghost_path}")
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    edit = unreal.MaterialEditingLibrary
+    colour = edit.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -400, -100)
+    colour.set_editor_property("parameter_name", "Color")
+    colour.set_editor_property("default_value", unreal.LinearColor(0.2, 0.85, 1.0, 1.0))
+    opacity = edit.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -400, 100)
+    opacity.set_editor_property("parameter_name", "Opacity")
+    opacity.set_editor_property("default_value", 0.35)
+    if not edit.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR) or \
+            not edit.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY):
+        raise RuntimeError(f"Could not wire {ghost_path}")
+    edit.recompile_material(material)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(material):
+        raise RuntimeError(f"Could not save {ghost_path}")
 unreal.log("ROBOCELL_TEST_CELL_OPEN")

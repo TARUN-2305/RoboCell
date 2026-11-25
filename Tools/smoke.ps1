@@ -9,3 +9,10 @@ if (!(Select-String -LiteralPath $worldLog -SimpleMatch $expected -Quiet)) { thr
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_SAFETY_CHECK halt=1 resume=1 patrol=1 teach=1' -Quiet)) { throw "Safety and teach check failed. See $worldLog" }
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_LIMITS_CHECK toggle=1' -Quiet)) { throw "Enhanced limit toggle failed. See $worldLog" }
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_MOTION_CHECK pass=1' -Quiet)) { throw "Motion profile comparison failed. See $worldLog" }
+if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_TEACH_CHECK edit=1 persist=1 ghost=1 playback=1' -Quiet)) { throw "Teach program check failed. See $worldLog" }
+if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_TELEMETRY_CHECK pass=1' -Quiet)) { throw "Telemetry export check failed. See $worldLog" }
+if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_REPLAY_CHECK pass=1 matches=2' -Quiet)) { throw "Replay determinism check failed. See $worldLog" }
+
+$dropLog="$Repo/Saved/Logs/CellChaosCheck.log"
+Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-RoboCellDropCheck','-UseFixedTimeStep','-FPS=60','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$dropLog")
+if (!(Select-String -LiteralPath $dropLog -SimpleMatch 'ROBOCELL_CHAOS_CHECK pass=1' -Quiet)) { throw "Physical drop check failed. See $dropLog" }

@@ -116,6 +116,7 @@ struct MapRenderer {
 
         // 6. parts (small squares in their palette colour)
         for (const Part& p : g.parts) {
+            if (p.state==PART_QUEUED) continue;
             Pt2 m = toMap(p.pos.x, p.pos.z);
             const Vec3& pc = palette[p.colorIndex];
             Pixel c = rgb((int)(pc.x * 255), (int)(pc.y * 255), (int)(pc.z * 255));

@@ -1,0 +1,13 @@
+#include "TeachProgram.h"
+#include "RoboCellProgramSave.h"
+#include "Kismet/GameplayStatics.h"
+
+bool RoboCell::SaveProgramSlot(const FString& Slot,const TeachState& Program) {
+    auto* Save=Cast<URoboCellProgramSave>(UGameplayStatics::CreateSaveGameObject(URoboCellProgramSave::StaticClass()));
+    return Save && EncodeProgram(Program,Save->ProgramJson) && UGameplayStatics::SaveGameToSlot(Save,Slot,0);
+}
+
+bool RoboCell::LoadProgramSlot(const FString& Slot,TeachState& Program) {
+    auto* Save=Cast<URoboCellProgramSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+    return Save && DecodeProgram(Save->ProgramJson,Program);
+}

@@ -30,12 +30,21 @@ public:
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float Dt) override;
     bool Lighting=true, LabVisible=false, TwoSided=false, Stress=false, Stereo=false;
+    int SelectedFault=1;
     int RenderMode=0, StressMode=0;
     UPROPERTY() TArray<TObjectPtr<class USceneCaptureComponent2D>> Eyes;
     void UpdateStereo();
     int CameraMode=0;
+    // Lab console command: RoboCellRename <name> renames the current teach program.
+    UFUNCTION(Exec) void RoboCellRename(const FString& Name);
 private:
     void Press(FName Action);
+    bool LabShortcut(FName Action,bool Shift,bool Ctrl);
+    void ToggleReplayRecording();
+    void ToggleReplayPlayback();
+    bool CheckTeachProgram();
+    bool CheckTelemetry();
+    bool CheckReplay();
     bool UpdateSpeedSlider();
     void UpdateContactFeedback(float Dt);
     UPROPERTY(Config) float ContactThresholdN=1.f;

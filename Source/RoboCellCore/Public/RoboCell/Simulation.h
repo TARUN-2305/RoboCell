@@ -1,5 +1,6 @@
 // Simulation.h - per-frame update: motion, collision gating, safety zone, parts.
 #pragma once
+#include <cstdint>
 #include <string>
 #include "RoboCell/App.h"
 #include "RoboCell/arm/IK.h"
@@ -22,9 +23,14 @@ ROBOCELLCORE_API bool tryApplyAngles(App& a, const float th[J_COUNT]);
 // Solve IK for a world target and start a smooth move. Returns the IK result.
 ROBOCELLCORE_API IKResult commandIK(App& a, const Vec3& target, bool quiet = false);
 
+ROBOCELLCORE_API bool graspAligned(const App& state,const Part& part);
+ROBOCELLCORE_API void observeDrop(App& state,int index,const Vec3& position,bool settled);
 ROBOCELLCORE_API void resetWorld(App& a);
 ROBOCELLCORE_API void updateSimulation(App& a, float dt);
 
 ROBOCELLCORE_API void toggleManualGripper(App& state);
+
+// Digest of the replay-relevant simulation state (replay determinism checks).
+ROBOCELLCORE_API uint64_t stateHash(const App& state);
 
 } // namespace RoboCell

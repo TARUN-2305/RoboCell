@@ -10,13 +10,13 @@ The Unreal project targets UE 5.8.4 on Win64. Install VS 2022 with the C++ game 
 
 After building, run `./Tools/play.ps1` from PowerShell. Press **Space** to start or pause the nine-part sort. **C** cycles orbit, overhead and wrist-mounted views. Drag with the right mouse button to orbit or pan the overhead view. The wheel zooms.
 
-Use **M** to cycle Manual, IK and Auto. In Manual, select a joint with **1�5** and move it with **Left/Right**. **G** opens or closes the gripper. In IK mode, click a part or a point on the table to target it and press **E** to change elbow preference. **R** resets the arrangement.
+Use **M** to cycle Manual, IK and Auto. In Manual, select a joint with **1–5** and move it with **Left/Right**. **G** opens or closes the gripper. In IK mode, click a part or a point on the table to target it and press **E** to change elbow preference. **R** resets the arrangement.
 
 ## Explore the Lab
 
 Press **H** or **F1** to see the selected joint matrices and the software mini-map. **F2** changes the line algorithm, **F3** changes the clipping algorithm, **−/=** zoom and **Shift + arrows** pan. The three counters show which segments were accepted, clipped or rejected.
 
-During a sort, walk the operator with **I/J/K/L** or press **O** to start patrol. With the safety zone enabled, entry halts the arm and exit resumes its move. **Z** toggles the zone. In Manual mode use **T** to record a pose, **Y** to play the sequence and **U** to clear it. **F5** saves the sequence to `Saved/Programs/Classic.json` and **F9** reloads it.
+During a sort, walk the operator with **I/J/K/L** or press **O** to start patrol. With the safety zone enabled, entry halts the arm and exit resumes its move. **Z** toggles the zone. In Manual mode use **T** to record a pose, **Y** to play the sequence and **U** to clear it. **F5** saves the program to `Saved/Programs/<name>.json` (the default name is Classic) and to a SaveGame slot, and **F9** reloads it.
 
 **D** shows depth, **P** shows picking IDs and **W** selects wireframe. **X** switches front-only and two-sided parts. **V** selects a stereo pair. **S** adds 225 pyramids and **N** cycles individual actors, instancing and one merged mesh. **A/B** toggle joint axes and bounds, **F** toggles lighting, and **[ or ]** adjusts the perspective near plane.
 
@@ -26,3 +26,10 @@ With the Lab open, **6** toggles swept collision checks, **7** toggles non-adjac
 The Lab also supports **9** for contact feedback and **0** to cycle between zero and three additional workers. A forklift follows the vehicle aisle while traffic is active. **F10** enables a slow zone around the stop zone. **F11** enables the light curtain and door interlock. The semicolon key operates the door, the apostrophe toggles the event log, and backslash operates the simulated bypass.
 
 Press **End** to latch the simulated E-stop. Once the guarded area is clear, use **Home** to release it, **Insert** to acknowledge and **Enter** to resume. The red, blue and green station buttons also accept clicks when the operator is within reach. The HUD shows the most recent logged event and its simulation time.
+With the Lab open and the cell reset, **comma** switches between the Classic tray and the indexed conveyor. **Period** toggles the colour scan. The arm waits for a part to reach pickup and confirms its landing after release.
+
+With the Lab open, **numpad multiply** toggles physical grasps and Chaos drops while the cell is idle. The cone turns green when a part is within grasp tolerance. Bin counts update after the part settles. **Slash** displays the joint energy estimate. With the conveyor active, **Tab** selects a fault, **F12** queues it and **Backspace** attempts recovery.
+
+With the Lab open, Teach 2.0 edits the program. **Ctrl+Up/Down** selects a waypoint. **Shift+T** replaces the selected waypoint with the current pose, **Shift+U** deletes it and **Shift+Y** moves to it alone. **Ctrl+= / Ctrl+-** sets the loop count (1–9) and **Ctrl+Left/Right** sets playback speed (25–100 percent). **Q** shows a translucent ghost arm at the selected waypoint. Rename a program from the console with `RoboCellRename <name>`.
+
+**Ctrl+T** records telemetry (joint angles, contact force, FSM state and events, the latest 60 seconds by default), and **Ctrl+E** exports it to `Saved/Telemetry/*.csv`. **Ctrl+R** starts and stops recording a replay. **Ctrl+Space** plays it back from the recorded starting state, ignores live input, and reports whether the result matched the recording exactly.

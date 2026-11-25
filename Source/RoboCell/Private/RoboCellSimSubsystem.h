@@ -4,14 +4,15 @@
 #include "RoboCell/Frames.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
+enum class ECellAction { TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;
     RoboCell::Vec3 Target{};
+    FString Text;
 };
 
-UCLASS()
+UCLASS(Config=Game)
 class URoboCellSimSubsystem : public UTickableWorldSubsystem {
     GENERATED_BODY()
 public:
@@ -21,11 +22,32 @@ public:
     const RoboCell::App& State() const { return WorldState; }
     void Queue(FCellCommand Cmd) { Commands.Add(Cmd); }
     void Advance(int Steps);
+    void ObserveDrop(int Index,RoboCell::Vec3 Position,bool Settled);
     bool FrozenForCapture = false;
+    // Fixed steps simulated since the world started (replay timeline).
+    int64 Steps() const { return StepCount; }
+    // Replay support (URoboCellReplaySubsystem only).
+    void RestoreState(const RoboCell::App& Snapshot);
+    void ApplyRecordedCommand(const FCellCommand& Cmd);
+    void ApplyRecordedDrop(int Index,RoboCell::Vec3 Position,bool Settled);
+    void Notify(const char* Message) { WorldState.showMessage(Message); }
+    FString LastTelemetryFile;
 private:
+    UPROPERTY(Config) float EnergyGain=1;
+    UPROPERTY(Config) float GraspRadius=.12f;
+    UPROPERTY(Config) float GraspHeight=.25f;
+    UPROPERTY(Config) float GraspHalfAngle=20;
+    UPROPERTY(Config) float GraspAngleTolerance=35;
+    UPROPERTY(Config) float PartMassKg=.25f;
+    UPROPERTY(Config) int32 FeedSeed=1;
+    UPROPERTY(Config) float BeltSpeed=2.5f;
+    UPROPERTY(Config) float ScanSeconds=.18f;
+    UPROPERTY(Config) int32 TelemetryCapacity=3600;
     RoboCell::App WorldState;
     TArray<FCellCommand> Commands;
     double Remainder = 0;
+    int64 StepCount = 0;
+    bool bReplaying = false;
     void RefreshObstacles();
     void Apply(const FCellCommand& Cmd);
 };

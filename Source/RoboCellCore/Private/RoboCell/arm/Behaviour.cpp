@@ -7,6 +7,7 @@
 #include "RoboCell/App.h"
 #include "RoboCell/Simulation.h"
 #include <cmath>
+#include <algorithm>
 
 namespace RoboCell {
 
@@ -14,7 +15,7 @@ namespace RoboCell {
 const char* fsmStateName(int s) {
     static const char* names[FSM_COUNT] = {"IDLE", "APPROACH", "DESCEND", "GRASP", "LIFT",
                                            "TRANSFER", "RELEASE", "RETRACT", "RECOVER",
-                                           "HALT (safety)", "DONE"};
+                                           "HALT (safety)", "DONE", "WAIT_FOR_PART", "SCAN", "PLACE_CONFIRM", "E_STOP", "FAULT"};
     return (s >= 0 && s < FSM_COUNT) ? names[s] : "?";
 }
 
@@ -79,10 +80,11 @@ void behaviourUpdate(App& a, float dt) {
 
     // Safety zone: pause in HALT, motion is frozen by the simulation.
     if (a.arm.halted) {
-        if (f.state != FSM_HALT) { f.resumeState = f.state; f.state = FSM_HALT; }
+        if (f.state!=FSM_HALT && f.state!=FSM_E_STOP) f.resumeState=f.state;
+        f.state=a.guards.emergency==StopStage::Ready ? FSM_HALT : FSM_E_STOP;
         return;
     }
-    if (f.state == FSM_HALT) f.state = f.resumeState;   // resume, keep 'issued'
+    if (f.state==FSM_HALT || f.state==FSM_E_STOP) f.state = f.resumeState;   // resume, keep 'issued'
 
     bool arrived = f.issued && !a.arm.moving;
 
@@ -92,6 +94,9 @@ void behaviourUpdate(App& a, float dt) {
         for (size_t i = 0; i < a.parts.size(); ++i)
             if (a.parts[i].state == PART_TABLE && !a.parts[i].unreachable) { f.part = (int)i; break; }
         if (f.part < 0) {
+            if (a.feed.enabled && std::any_of(a.parts.begin(),a.parts.end(),[](const Part& p) {
+                return p.state==PART_QUEUED || p.state==PART_ON_BELT;
+            })) { go(f,FSM_WAIT_FOR_PART); break; }
             f.running = false;
             f.state = FSM_DONE;
             armMoveTo(a.arm, HOME_POSE);
@@ -100,9 +105,25 @@ void behaviourUpdate(App& a, float dt) {
         }
         f.bin = findBin(a, a.parts[f.part].colorIndex);
         f.recoverAttempts = 0;
-        go(f, FSM_APPROACH);
+        if (a.feed.enabled && a.feed.scan) { a.feed.scannedColour=-1; go(f,FSM_SCAN); }
+        else go(f,FSM_APPROACH);
         break;
     }
+    case FSM_WAIT_FOR_PART:
+        if (std::any_of(a.parts.begin(),a.parts.end(),[](const Part& p) { return p.state==PART_TABLE && !p.unreachable; }))
+            go(f,FSM_IDLE);
+        break;
+    case FSM_SCAN:
+        f.wait+=dt;
+        if (f.wait>=a.feed.scanSeconds) {
+            a.feed.scannedColour=a.parts[f.part].colorIndex;
+            f.bin=findBin(a,a.feed.scannedColour);
+            go(f,FSM_APPROACH);
+        }
+        break;
+    case FSM_PLACE_CONFIRM:
+        if (a.parts[f.part].state==PART_BIN || a.parts[f.part].state==PART_TABLE) go(f,FSM_RETRACT);
+        break;
     case FSM_APPROACH:
         if (!f.issued) {
             if (!moveIK(a, partGraspPoint(a.parts[f.part]) + Vec3(0, 0.6f, 0), 1.0f)) {
@@ -126,6 +147,10 @@ void behaviourUpdate(App& a, float dt) {
             f.wait += dt;
             if (f.wait > 0.15f) {
                 Part& p = a.parts[f.part];
+                if (a.physicalDrops && !graspAligned(a,p)) {
+                    p.unreachable=true; a.showMessage("Grasp outside approach cone");
+                    go(f,FSM_RETRACT); break;
+                }
                 p.state = PART_HELD;
                 p.holdOffset = p.pos - a.pose.tip;
                 a.arm.heldPart = f.part;
@@ -159,9 +184,9 @@ void behaviourUpdate(App& a, float dt) {
             p.pos.x = b.pos.x + off[slot][0];
             p.pos.z = b.pos.z + off[slot][1];
             p.landY = b.pos.y + 0.02f + (b.count / 4) * PART_SIZE;
-            b.count++;
+            if (!a.physicalDrops) b.count++;
             a.arm.heldPart = -1;
-            go(f, FSM_RETRACT);
+            go(f,(a.feed.enabled||a.physicalDrops)?FSM_PLACE_CONFIRM:FSM_RETRACT);
         }
         break;
     case FSM_RETRACT:

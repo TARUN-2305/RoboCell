@@ -16,6 +16,7 @@ enum FsmState {
     FSM_RECOVER,    // collision happened: go home, then retry the interrupted state
     FSM_HALT,       // safety zone breached: wait
     FSM_DONE,       // all parts sorted
+    FSM_WAIT_FOR_PART, FSM_SCAN, FSM_PLACE_CONFIRM, FSM_E_STOP, FSM_FAULT,
     FSM_COUNT
 };
 

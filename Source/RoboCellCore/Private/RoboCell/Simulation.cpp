@@ -124,16 +124,21 @@ IKResult commandIK(App& a, const Vec3& target, bool quiet) {
 
 void resetWorld(App& a) {
     // Parts: 3x3 grid on the +X side of the table, colours mixed (palette indices 0,1,2).
+    a.feed.pending=a.feed.active=CellFault::None;
+    a.energy.sampled=false; a.energy.total=0; a.energy.perAxis.fill(0);
+    a.wrongBinCount=0; a.physicalLandings=0;
     a.parts.clear();
     const int colours[9] = {0, 1, 2, 2, 0, 1, 1, 2, 0};
     int k = 0;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) {
             Part p;
+            p.massKg=a.partMassKg;
             p.pos = Vec3(2.0f + 0.6f * i, 0.0f, -1.0f + 1.0f * j);
             p.colorIndex = colours[k++];
             a.parts.push_back(p);
         }
+    if (a.feed.enabled) prepareFeed(a);
     // Bins: one per colour, on the -Z side.
     a.bins.clear();
     a.bins.push_back({Vec3(0.3f, 0, -2.9f), 0});
@@ -196,11 +201,17 @@ void updateSimulation(App& a, float dt) {
     else if (halt && !a.arm.halted) { a.showMessage("SAFETY STOP: operator inside the safety zone"); a.playBeep(); }
     if (!halt && a.arm.halted) a.showMessage("Safety zone clear - resuming", 2.0f);
     a.arm.halted = halt;
+    if (a.feed.enabled) {
+        updateFault(a);
+        if (a.feed.active==CellFault::None) advanceFeed(a,dt);
+    }
 
     // ---- smooth motion, gated by collision detection
-    if (!a.arm.halted && a.arm.moving) {
+    if (!a.arm.halted && a.feed.active==CellFault::None && a.arm.moving) {
         float next[J_COUNT], newT;
-        if (armInterpolate(a.arm, enhanced ? dt*a.guards.speed : dt, next, newT)) {
+        float step = enhanced ? dt*a.guards.speed : dt;
+        if (a.teach.playing) step *= a.teach.speed;   // Classic speed is exactly 1
+        if (armInterpolate(a.arm, step, next, newT)) {
             if (tryApplyAngles(a, next)) {
                 a.arm.t = newT;
                 if (a.arm.t >= a.arm.duration) a.arm.moving = false;
@@ -214,13 +225,9 @@ void updateSimulation(App& a, float dt) {
 
     // ---- teach-mode playback
     if (a.teach.playing && !a.arm.moving && !a.arm.halted) {
-        if (a.teach.index < (int)a.teach.waypoints.size()) {
-            armMoveTo(a.arm, a.teach.waypoints[a.teach.index].data());
-            a.teach.index++;
-        } else {
-            a.teach.playing = false;
-            a.showMessage("Teach playback finished", 2.0f);
-        }
+        const bool step = a.teach.stepOnly;
+        if (const float* pose = a.teach.nextPose()) armMoveTo(a.arm, pose);
+        else a.showMessage(step ? "Waypoint reached" : "Teach playback finished", 2.0f);
     }
 
     // ---- behaviour FSM
@@ -228,6 +235,7 @@ void updateSimulation(App& a, float dt) {
 
     a.pose = computeFK(a.arm);
 
+    a.energy.sample(a.arm,dt);
     // ---- contact force (fingertip against the table)
     float surf = (std::fabs(a.pose.tip.x) <= TABLE_HALF && std::fabs(a.pose.tip.z) <= TABLE_HALF) ? 0.0f : FLOOR_Y;
     updateForce(a.force, a.pose.tip.y, surf);
@@ -237,12 +245,13 @@ void updateSimulation(App& a, float dt) {
         Part& p = a.parts[i];
         if (p.state == PART_HELD) {
             p.pos = a.pose.tip + p.holdOffset;
-        } else if (p.state == PART_FALLING) {
+        } else if (p.state == PART_FALLING && !a.physicalDrops) {
             p.vy -= 9.8f * dt;
             p.pos.y += p.vy * dt;
-            if (p.pos.y <= p.landY) { p.pos.y = p.landY; p.vy = 0; p.state = PART_BIN; }
+            if (p.pos.y <= p.landY) { p.pos.y = p.landY; p.vy = 0; p.state = p.slipped?PART_TABLE:PART_BIN; }
         }
     }
+    a.telemetry.sample(a, dt);
 }
 
 void toggleManualGripper(App& g) {
@@ -257,7 +266,9 @@ void toggleManualGripper(App& g) {
         int best = -1;
         float bestD = 0.3f;
         for (size_t i = 0; i < g.parts.size(); ++i) {
+            if (g.parts[i].state == PART_ON_BELT || g.parts[i].state == PART_QUEUED) continue;
             if (g.parts[i].state == PART_HELD || g.parts[i].state == PART_FALLING) continue;
+            if (g.physicalDrops && !graspAligned(g,g.parts[i])) continue;
             float d = (partGraspPoint(g.parts[i]) - g.pose.tip).length();
             if (d < bestD) { bestD = d; best = (int)i; }
         }
@@ -276,7 +287,7 @@ void toggleManualGripper(App& g) {
         p.state = PART_FALLING;
         p.vy = 0;
         p.landY = (std::fabs(p.pos.x) <= TABLE_HALF && std::fabs(p.pos.z) <= TABLE_HALF) ? 0.0f : FLOOR_Y;
-        for (Bin& b : g.bins) {
+        if (!g.physicalDrops) for (Bin& b : g.bins) {
             if (std::fabs(p.pos.x - b.pos.x) < 0.42f && std::fabs(p.pos.z - b.pos.z) < 0.42f) {
                 p.landY = b.pos.y + 0.02f + (b.count / 4) * PART_SIZE;
                 b.count++;

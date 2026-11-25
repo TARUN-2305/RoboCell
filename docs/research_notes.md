@@ -30,3 +30,11 @@ UE 5.8.4 GameViewportClient.cpp derives wireframe from ViewModeIndex for each vi
 ## Phase 5 motion and collision
 
 UDataAsset and UDataAssetFactory in the installed engine support the generated DA_ArmConfig. UCapsuleComponent exposes the scaled radius and the scaled half-height excluding the hemispheres. The obstacle registry converts each registered primitive into Classic units using the same frame adapter as the robot. Capsule endpoints follow the component up vector, including actor rotation.
+
+## Enhanced drops
+
+In UE 5.8.4, ProceduralMeshComponent.h exposes AddCollisionConvexMesh and bUseComplexAsSimpleCollision. PrimitiveComponent.h exposes SetMassOverrideInKg, SetUseCCD and both physical velocity queries. A movable component can detach when simulation starts, so the part needs explicit reattachment after a settled drop.
+
+## Teach 2.0, telemetry and replay (UE 5.8.4)
+
+MaterialEditingLibrary.h exposes CreateMaterialExpression, ConnectMaterialProperty(FromExpression, OutputName, EMaterialProperty) and RecompileMaterial. EngineTypes.h defines BLEND_Translucent and MSM_Unlit, and SceneTypes.h defines MP_EmissiveColor and MP_Opacity. Python exposes them as unreal.BlendMode.BLEND_TRANSLUCENT, unreal.MaterialShadingModel.MSM_UNLIT and unreal.MaterialProperty.MP_EMISSIVE_COLOR / MP_OPACITY. FFileManagerGeneric::CreateFileWriterInternal calls MakeDirectory when the first OpenWrite fails, so FFileHelper::SaveStringToFile creates Saved/Telemetry on demand. In AutomationTest.h the SIZE_T overload of TestEqual covers uint64 on Win64, and TestNotEqual is a template. MSVC rejects comma-separated `static constexpr` members in a dllexport struct (C2487), so declare them one per line. `auto*` cannot be deduced from TObjectPtr elements in range-for, so spell out the pointer type.

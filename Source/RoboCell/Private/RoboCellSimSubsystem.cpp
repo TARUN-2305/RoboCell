@@ -5,9 +5,22 @@
 #include "TeachProgram.h"
 #include "ArmConfigAsset.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Misc/DateTime.h"
+#include "RoboCellReplaySubsystem.h"
 
 void URoboCellSimSubsystem::Initialize(FSubsystemCollectionBase& Collection) {
     Super::Initialize(Collection);
+    WorldState.partMassKg=FMath::Max(.001f,PartMassKg);
+    WorldState.graspRadius=FMath::Max(0.f,GraspRadius);
+    WorldState.graspHeight=FMath::Max(0.f,GraspHeight);
+    WorldState.graspHalfAngle=FMath::Clamp(GraspHalfAngle,0.f,89.f);
+    WorldState.graspAngleTolerance=FMath::Clamp(GraspAngleTolerance,0.f,180.f);
+    WorldState.energy.gain=FMath::Max(0.f,EnergyGain);
+    WorldState.feed.seed=uint32(FeedSeed);
+    WorldState.feed.beltSpeed=FMath::Max(.01f,BeltSpeed);
+    WorldState.feed.scanSeconds=FMath::Max(0.f,ScanSeconds);
+    WorldState.telemetry.capacity=size_t(FMath::Clamp(TelemetryCapacity,60,60*60*10));
     RoboCell::resetWorld(WorldState);
 }
 TStatId URoboCellSimSubsystem::GetStatId() const {
@@ -45,17 +58,122 @@ void URoboCellSimSubsystem::RefreshObstacles() {
 }
 void URoboCellSimSubsystem::Advance(int Steps) {
     if (Steps>0 && WorldState.registryEnabled) RefreshObstacles();
+    auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
     for (int I=0; I<Steps; ++I) {
-        for (const auto& Cmd:Commands) Apply(Cmd);
-        Commands.Reset();
+        if (Replay && Replay->Mode()==URoboCellReplaySubsystem::EMode::Playing) {
+            if (!Commands.IsEmpty()) WorldState.showMessage("Replay running: input ignored");
+            Commands.Reset();
+            Replay->FeedStep(*this);
+        } else {
+            // Apply may queue nothing; iterate a copy so a command can never invalidate the loop.
+            TArray<FCellCommand> Pending=MoveTemp(Commands);
+            Commands.Reset();
+            for (const auto& Cmd:Pending) {
+                Apply(Cmd);
+                if (Replay) Replay->NoteCommand(*this,Cmd);
+            }
+        }
         RoboCell::updateSimulation(WorldState,1.f/60);
+        ++StepCount;
+        if (Replay) Replay->AfterStep(*this);
     }
+}
+void URoboCellSimSubsystem::ObserveDrop(int Index,RoboCell::Vec3 Position,bool Settled) {
+    auto* Replay=GetWorld()->GetSubsystem<URoboCellReplaySubsystem>();
+    if (Replay && Replay->Mode()==URoboCellReplaySubsystem::EMode::Playing) return;  // recorded drops drive the replay
+    RoboCell::observeDrop(WorldState,Index,Position,Settled);
+    if (Replay) Replay->NoteDrop(*this,Index,Position,Settled);
+}
+void URoboCellSimSubsystem::RestoreState(const RoboCell::App& Snapshot) {
+    WorldState=Snapshot;
+    Commands.Reset();
+}
+void URoboCellSimSubsystem::ApplyRecordedCommand(const FCellCommand& Cmd) {
+    TGuardValue<bool> Guard(bReplaying,true);
+    Apply(Cmd);
+}
+void URoboCellSimSubsystem::ApplyRecordedDrop(int Index,RoboCell::Vec3 Position,bool Settled) {
+    RoboCell::observeDrop(WorldState,Index,Position,Settled);
 }
 void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     using namespace RoboCell;
     auto& S=WorldState;
     auto& A=S.arm;
+    const FString ProgramFile=FPaths::ProjectSavedDir()/TEXT("Programs")/(FString(UTF8_TO_TCHAR(S.teach.name.c_str()))+TEXT(".json"));
     switch(Cmd.Action) {
+    case ECellAction::TeachSelect:
+        if (!S.teach.select(Cmd.Value)) S.showMessage(S.teach.playing?"Stop playback to edit the program":"Record a waypoint first");
+        break;
+    case ECellAction::TeachReplace:
+        S.showMessage(S.teach.replace(A.theta)?"Waypoint " + std::to_string(S.teach.selected+1) + " updated":"Select a waypoint while stopped");
+        break;
+    case ECellAction::TeachDelete:
+        S.showMessage(S.teach.erase()?"Waypoint deleted":"Select a waypoint while stopped");
+        break;
+    case ECellAction::TeachLoops:
+        if (!S.teach.setLoops(S.teach.loops+Cmd.Value)) S.showMessage("Loops range from 1 to 9 while stopped");
+        break;
+    case ECellAction::TeachSpeed:
+        if (!S.teach.setSpeed(S.teach.speed+Cmd.Value*TeachState::SpeedStep)) S.showMessage("Playback speed ranges from 25 to 100 percent while stopped");
+        break;
+    case ECellAction::TeachPreview: S.teach.preview=!S.teach.preview; break;
+    case ECellAction::TeachRename:
+        S.showMessage(S.teach.rename(TCHAR_TO_UTF8(*Cmd.Text.TrimStartAndEnd()))?"Program renamed":
+            "Names use 1-32 letters, digits, spaces, - or _");
+        break;
+    case ECellAction::TeachStep:
+    case ECellAction::Playback:
+        if (S.teach.waypoints.empty()) { S.showMessage("Record a waypoint first"); break; }
+        S.fsm.running=false;
+        A.mode=MODE_MANUAL;
+        S.teach.start(Cmd.Action==ECellAction::TeachStep);
+        break;
+    case ECellAction::Telemetry:
+        S.telemetry.enabled=!S.telemetry.enabled;
+        if (S.telemetry.enabled) S.telemetry.clear();
+        S.showMessage(S.telemetry.enabled?"Telemetry recording":"Telemetry paused");
+        break;
+    case ECellAction::TelemetryExport: {
+        if (bReplaying) break;
+        if (S.telemetry.size()==0) { S.showMessage("Enable telemetry and run the cell first"); break; }
+        const FString File=FPaths::ProjectSavedDir()/TEXT("Telemetry")/FString::Printf(TEXT("RoboCell-%s-%lld.csv"),
+            *FDateTime::UtcNow().ToString(TEXT("%Y%m%d-%H%M%S")),StepCount);
+        if (FFileHelper::SaveStringToFile(UTF8_TO_TCHAR(S.telemetry.csv().c_str()),*File,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) {
+            LastTelemetryFile=File;
+            S.showMessage("Telemetry exported to Saved/Telemetry");
+        } else S.showMessage("Could not write telemetry");
+        break;
+    }
+    case ECellAction::PhysicalDrops:
+        if (S.fsm.running || A.heldPart>=0 || std::any_of(S.parts.begin(),S.parts.end(),[](const Part& P){return P.state==PART_FALLING;}))
+            S.showMessage("Finish the current operation before changing drop physics");
+        else {
+            S.physicalDrops=!S.physicalDrops;
+            S.showMessage(S.physicalDrops?"Chaos drop physics enabled":"Classic drop physics enabled");
+        }
+        break;
+    case ECellAction::Energy:
+        S.energy.enabled=!S.energy.enabled; S.energy.sampled=false;
+        break;
+    case ECellAction::InjectFault:
+        if (Cmd.Value<1 || Cmd.Value>int(CellFault::BinFull) || !requestFault(S,CellFault(Cmd.Value)))
+            S.showMessage("Enable the conveyor and clear the existing fault first");
+        else S.showMessage(std::string("Queued: ")+faultName(CellFault(Cmd.Value)));
+        break;
+    case ECellAction::ClearFault:
+        if (!resolveFault(S)) S.showMessage("Fault recovery is not ready");
+        break;
+    case ECellAction::Conveyor:
+        if (S.fsm.running || S.arm.moving || S.arm.heldPart>=0 ||
+            std::any_of(S.bins.begin(),S.bins.end(),[](const auto& bin){return bin.count!=0;})) {
+            S.showMessage("Reset the cell before changing feed mode");
+            break;
+        }
+        S.feed.enabled=!S.feed.enabled;
+        resetWorld(S);
+        S.showMessage(S.feed.enabled?"Conveyor feed enabled":"Classic tray loaded");
+        break;
+    case ECellAction::Scan: S.feed.scan=!S.feed.scan; break;
     case ECellAction::Traffic:
         S.traffic.workers=(S.traffic.workers+1)%4;
         S.traffic.elapsed=0;
@@ -117,10 +235,14 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
         }
         break;
     case ECellAction::Save:
-        S.showMessage(SaveWaypoints(FPaths::ProjectSavedDir()/TEXT("Programs/Classic.json"),S.teach)?"Program saved":"Could not save program");
+        if (bReplaying) break;
+        S.showMessage(SaveWaypoints(ProgramFile,S.teach) && SaveProgramSlot(ProgramSlotName(S.teach),S.teach)?
+            "Program saved":"Could not save program");
         break;
     case ECellAction::Load:
-        S.showMessage(LoadWaypoints(FPaths::ProjectSavedDir()/TEXT("Programs/Classic.json"),S.teach)?"Program loaded":"Cannot read program");
+        if (S.teach.playing) { S.showMessage("Stop playback before loading"); break; }
+        S.showMessage(LoadWaypoints(ProgramFile,S.teach) || LoadProgramSlot(ProgramSlotName(S.teach),S.teach)?
+            "Program loaded":"Cannot read program");
         break;
     case ECellAction::Line: S.set.lineAlgo=1-S.set.lineAlgo; break;
     case ECellAction::Clip: S.set.clipAlgo=1-S.set.clipAlgo; break;
@@ -133,18 +255,11 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     case ECellAction::Patrol: S.op.patrol=!S.op.patrol; break;
     case ECellAction::Zone: S.set.safetyEnabled=!S.set.safetyEnabled; break;
     case ECellAction::Record:
-        S.teach.waypoints.emplace_back(A.theta,A.theta+J_COUNT);
+        S.teach.record(A.theta);
         S.showMessage("Waypoint recorded");
         break;
-    case ECellAction::Playback:
-        if (S.teach.waypoints.empty()) { S.showMessage("Record a waypoint first"); break; }
-        S.fsm.running=false;
-        A.mode=MODE_MANUAL;
-        S.teach.playing=true;
-        S.teach.index=0;
-        break;
     case ECellAction::Clear:
-        S.teach.waypoints.clear(); S.teach.playing=false;
+        S.teach.clear();
         S.showMessage("Waypoints cleared");
         break;
     case ECellAction::Reset: resetWorld(S); break;

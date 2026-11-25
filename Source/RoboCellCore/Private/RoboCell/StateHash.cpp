@@ -1,0 +1,47 @@
+// StateHash.cpp - FNV-1a digest of the simulation state that a replay must reproduce bit for bit.
+// Presentation-only fields (messages, mini-map window, view settings, telemetry) are excluded.
+#include "RoboCell/Simulation.h"
+#include <cstring>
+
+namespace RoboCell {
+namespace {
+struct Digest {
+    uint64_t value=1469598103934665603ull;
+    void bytes(const void* data,size_t size) {
+        const auto* p=static_cast<const unsigned char*>(data);
+        for (size_t i=0;i<size;++i) { value^=p[i]; value*=1099511628211ull; }
+    }
+    template<class T> void add(const T& v) { bytes(&v,sizeof v); }
+    void add(float v) { uint32_t bits; std::memcpy(&bits,&v,sizeof bits); add(bits); }
+    void add(double v) { uint64_t bits; std::memcpy(&bits,&v,sizeof bits); add(bits); }
+    void add(bool v) { add(uint8_t(v)); }
+    void add(const Vec3& v) { add(v.x); add(v.y); add(v.z); }
+};
+}
+
+uint64_t stateHash(const App& a) {
+    Digest d;
+    for (float v:a.arm.theta) d.add(v);
+    d.add(a.arm.t); d.add(a.arm.duration); d.add(a.arm.moving); d.add(a.arm.halted);
+    d.add(a.arm.mode); d.add(a.arm.heldPart); d.add(a.arm.elbowUp); d.add(a.arm.colliding);
+    d.add(uint32_t(a.parts.size()));
+    for (const auto& p:a.parts) { d.add(p.pos); d.add(p.state); d.add(p.colorIndex); d.add(p.vy); d.add(p.slipped); }
+    for (const auto& b:a.bins) d.add(b.count);
+    d.add(a.fsm.running); d.add(a.fsm.state); d.add(a.fsm.resumeState); d.add(a.fsm.part); d.add(a.fsm.bin);
+    d.add(a.fsm.wait); d.add(a.fsm.recoverAttempts);
+    d.add(a.collisionCount); d.add(a.wrongBinCount); d.add(a.physicalLandings);
+    d.add(a.op.pos); d.add(a.op.patrolT);
+    d.add(a.traffic.workers); d.add(a.traffic.elapsed);
+    for (const auto& p:a.traffic.positions) d.add(p);
+    d.add(a.traffic.forklift);
+    d.add(a.feed.enabled); d.add(a.feed.scannedColour); d.add(int(a.feed.pending)); d.add(int(a.feed.active));
+    d.add(a.guards.tick); d.add(int(a.guards.emergency)); d.add(int(a.guards.light)); d.add(a.guards.speed);
+    d.add(a.guards.recorded);
+    d.add(a.energy.total);
+    d.add(a.force.smooth);
+    d.add(uint32_t(a.teach.waypoints.size()));
+    for (const auto& w:a.teach.waypoints) for (float v:w) d.add(v);
+    d.add(a.teach.playing); d.add(a.teach.index);
+    return d.value;
+}
+}

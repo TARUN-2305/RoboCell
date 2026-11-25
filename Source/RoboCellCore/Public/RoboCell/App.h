@@ -1,6 +1,9 @@
 // App.h - the whole application state in one place (owned by main.cpp).
 #pragma once
+#include <deque>
 #include <vector>
+#include "RoboCell/Conveyor.h"
+#include "RoboCell/arm/EnergyMeter.h"
 #include <string>
 #include "RoboCell/arm/Arm.h"
 #include "RoboCell/arm/Behaviour.h"
@@ -8,12 +11,14 @@
 #include "RoboCell/physics/Force.h"
 #include "RoboCell/safety/SafetyControl.h"
 #include "RoboCell/safety/Traffic.h"
+#include "RoboCell/TeachState.h"
+#include "RoboCell/Telemetry.h"
 
 namespace RoboCell {
 
 
 
-enum PartState { PART_TABLE = 0, PART_HELD, PART_FALLING, PART_BIN };
+enum PartState { PART_TABLE = 0, PART_HELD, PART_FALLING, PART_BIN, PART_QUEUED, PART_ON_BELT };
 
 struct Part {
     Vec3 pos;            // bottom centre of the Sierpinski pyramid
@@ -22,6 +27,8 @@ struct Part {
     float vy = 0;        // vertical speed while falling
     Vec3 holdOffset;     // offset from fingertip while held
     float landY = 0;     // y where a falling part stops
+    float massKg=.25f;
+    bool slipped=false;
     bool unreachable = false;
 };
 
@@ -51,11 +58,6 @@ struct Settings {
     int  lineAlgo = 0;   // 0 Bresenham, 1 DDA
 };
 
-struct TeachState {
-    std::vector<std::vector<float>> waypoints;
-    bool playing = false;
-    int  index = 0;
-};
 
 struct App {
     ArmState arm;
@@ -70,12 +72,19 @@ struct App {
     Operator op;
     SafetyControl guards;
     Traffic traffic;
+    Conveyor feed;
+    EnergyMeter energy;
+    bool physicalDrops=false;
+    int wrongBinCount=0, physicalLandings=0;
+    float partMassKg=.25f;
+    float graspRadius=.12f, graspHeight=.25f, graspHalfAngle=20, graspAngleTolerance=35;
     AABB curtainVolume{{4.5f,-.8f,0},{.1f,1.7f,1}};
 
     Settings set;
     Behaviour fsm;
     ForceState force;
     TeachState teach;
+    Telemetry telemetry;
 
     float safetyRadius = 4.1f;      // L1 + L2 + 0.3
     bool  zoneBreached = false;
@@ -89,6 +98,8 @@ struct App {
     int winW = 1280, winH = 760;
     float fps = 0;
     std::string message;
+    unsigned messageSerial = 0;      // counts showMessage calls (telemetry events)
+    std::deque<std::string> messageLog;   // latest 16 messages, so none are lost within one step
     float messageTime = 0;
     float beepCooldown = 0;
     unsigned beepSerial = 0;
@@ -98,6 +109,9 @@ struct App {
     void showMessage(const std::string& text, float seconds = 3.0f) {
         message = text;
         messageTime = seconds;
+        ++messageSerial;
+        messageLog.push_back(text);
+        if (messageLog.size() > 16) messageLog.pop_front();
     }
     int   collisionCount = 0;
 };

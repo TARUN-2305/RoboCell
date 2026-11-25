@@ -18,6 +18,7 @@ void SafetyControl::record(SafetyEvent event) {
     if (!logging) return;
     if (events.size()==1024) events.pop_front();
     events.push_back({tick,event});
+    ++recorded;
 }
 void SafetyControl::update(float distance,float radius,bool zoneEnabled,bool curtain) {
     ++tick;
