@@ -42,12 +42,14 @@ A **vertical slice → full game** in Unreal Engine 5, in three layers:
 2. **Better simulation** (`docs/05`): joint limits, swept collision, self-collision, two-tier safety zones,
    E-stop, light curtain, speed override, energy model, conveyor feed, etc.
 3. **Game + world** (`docs/06`, `docs/07`, `docs/08`): a full factory environment around the cell, a
-   progression/shift/scoring system, an Academy that teaches the CG/robotics concepts, and polished UI/audio/VFX.
+   cozy story-driven game, *Order No. 1* (docs/12): you reopen a toy factory grab by grab, automate the arm, and
+   discover the order that never shipped. The robotics and CG concepts are taught through the upgrades and the
+   founder's notebook, the original syllabus stays in RoboCell Lab, and UI/audio/VFX are polished.
 
 ## Pillars (use these to settle design arguments)
-1. **Learn by doing**: every mechanic teaches a real robotics/CG/safety concept; theory overlays are always one key away.
-2. **Safety is the fun**: the tension is productivity vs. safe behaviour. Shortcuts are tempting and punished.
-3. **Readable at a glance**: clear colours, silhouettes, signage, and feedback. The player always knows why they won or lost points.
+1. **Learn by doing**: every mechanic teaches a real robotics/CG/safety concept. The automation upgrades *are* the curriculum, and RoboCell Lab keeps the theory overlays.
+2. **The grab is the game; calm by default**: one satisfying, honest grab, repeated and upgraded. No timers or lost progress. Safety has consequences only where the story earns them (docs/12 §15).
+3. **Readable at a glance**: clear colours, silhouettes, signage and feedback. The player always knows why something slipped or why the day ended.
 4. **Believable place**: the cell sits inside a lived-in factory, not a grey void.
 5. **Reproducible**: the whole project rebuilds from the repo with scripts; no manual editor-only steps.
 
@@ -64,7 +66,7 @@ A **vertical slice → full game** in Unreal Engine 5, in three layers:
 | R2 | All 28 legacy checks ported + new tests; all green |
 | R3 | Simulation improvements in docs/05 implemented (or logged as deferred with reason) |
 | R4 | Factory environment per docs/06, incl. surroundings (hall, dock, yard, control room, neighbouring cells, dynamic props) |
-| R5 | Gamification per docs/07: 5 modes, scoring, ranks, achievements, saves |
+| R5 | Game per docs/12 (*Order No. 1*): grab and grip model, toys and tools, orders and economy, automation arc, the 20-day three-act story with the Order No. 1 ending, saves and replays, RoboCell Lab |
 | R6 | UI/UX/audio/VFX per docs/08 |
 | R7 | Performance targets met (docs/10) |
 | R8 | Packaged Windows build passes the smoke test |

@@ -6,6 +6,23 @@ The playable reference is pinned in the legacy submodule. Clone with `git clone 
 
 The Unreal project targets UE 5.8.4 on Win64. Install VS 2022 with the C++ game workload, a supported v143 toolset and a Windows SDK. Set UE_ROOT if Unreal is outside the standard UE_5.8 launcher directory. From PowerShell run `./Tools/ci_local.ps1` to build the editor target, generate the test map and run the headless world checks and automation suite. Gate status is tracked in [PROGRESS](docs/PROGRESS.md).
 
+## Play *Order No. 1* (grab prototype)
+
+The game in progress (design: [docs/12](docs/12_GAME_DESIGN.md)). Run `./Tools/play.ps1 -Game`. It is night 1 in Meridian Works: one arm, a hopper of toys and an order box.
+
+| Key | Action |
+|---|---|
+| W/A/S/D (left stick) | Move the claw, relative to the camera |
+| Q / E (triggers) | Lower / raise |
+| R / F (shoulders) | Turn the jaws |
+| Space, G, left click (A) | Grip / release |
+| Shift | Gentle: slow, careful moves (wobbly toys need it) |
+| B | Workbench: 1 buys rubber pads, 2 buys V-jaws |
+| T | Swap tool (once you own V-jaws) |
+| C / right-drag / wheel | Camera, orbit, zoom |
+
+The ring under the claw shows the grip you would get: green is secure, amber is wobbly, red slips. The top-right panel says why (centre, angle, tool). Pack the box to match the order ticket. Watch the board by the cell.
+
 ## Play the Classic workcell
 
 After building, run `./Tools/play.ps1` from PowerShell. Press **Space** to start or pause the nine-part sort. **C** cycles orbit, overhead and wrist-mounted views. Drag with the right mouse button to orbit or pan the overhead view. The wheel zooms.

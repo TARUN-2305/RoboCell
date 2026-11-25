@@ -94,6 +94,10 @@ void ARoboCellGameMode::StartPlay() {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->Queue({ECellAction::Preset,1});
         Sim->Advance(1);
+        if (FParse::Param(FCommandLine::Get(),TEXT("OrderNo1"))) {
+            Sim->Queue({ECellAction::Workshop});
+            Sim->Advance(1);
+        }
     }
     GetWorld()->SpawnActor<ARoboCellArm>();
     Super::StartPlay();
@@ -141,6 +145,8 @@ void ARoboCellPlayerController::SetupInputComponent() {
     Map(TEXT("Record"),EKeys::T); Map(TEXT("Playback"),EKeys::Y); Map(TEXT("Clear"),EKeys::U);
     Map(TEXT("Mode"),EKeys::M); Map(TEXT("Auto"),EKeys::SpaceBar);
     Map(TEXT("Grip"),EKeys::G); Map(TEXT("Elbow"),EKeys::E);
+    Map(TEXT("Grip"),EKeys::Gamepad_FaceButton_Bottom); Map(TEXT("Record"),EKeys::Gamepad_FaceButton_Left);
+    Map(TEXT("Bounds"),EKeys::Gamepad_Special_Right);
     Map(TEXT("Camera"),EKeys::C); Map(TEXT("Reset"),EKeys::R);
     Map(TEXT("Previous"),EKeys::Up); Map(TEXT("Next"),EKeys::Down);
     Map(TEXT("Less"),EKeys::Left); Map(TEXT("More"),EKeys::Right);
@@ -169,6 +175,9 @@ void ARoboCellPlayerController::BeginPlay() {
             Pitch=Direction.Rotation().Pitch; Yaw=Direction.Rotation().Yaw;
             FactoryTopHeight=View->Eye.Z;
         }
+    }
+    if ((Mark.IsEmpty() || Mark.StartsWith(TEXT("Game_"))) && GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().claw.enabled) {
+        Focus=FVector(0,-30,25); Distance=600; Yaw=-125; Pitch=34;
     }
     if (Mark==TEXT("Cell_Top")) CameraMode=1;
     if (Mark==TEXT("Gripper_Cam")) CameraMode=2;
@@ -234,6 +243,18 @@ void ARoboCellPlayerController::BeginPlay() {
             Press("ClipAlgorithm");
             Sim->Advance(1);
         }
+        int PilotSteps=0;
+        if (FParse::Value(Cmd,TEXT("Pilot="),PilotSteps) && Sim->State().claw.enabled) {
+            RoboCell::Pilot ShotPilot;
+            for (int I=0;I<FMath::Clamp(PilotSteps,0,60*600);++I) {
+                QueuePilot(RoboCell::pilotStep(Sim->State(),ShotPilot));
+                Sim->Advance(1);
+            }
+            Focus=CellPosition(Sim->State().pose.tip);
+            Focus.Z=FMath::Max(Focus.Z-25,12.);
+            Distance=330; Pitch=32;
+        }
+        if (FParse::Param(Cmd,TEXT("Letter"))) { Focus=FVector(420,673,182); Distance=105; Yaw=-90; Pitch=4; }
         if (FParse::Param(Cmd,TEXT("Auto"))) Sim->Queue({ECellAction::Auto});
         float Seconds=0;
         FParse::Value(Cmd,TEXT("Sim="),Seconds);
@@ -311,9 +332,91 @@ void ARoboCellPlayerController::ToggleReplayPlayback() {
     else if (Replay->StartPlayback(*Sim)) Sim->Notify("Replaying recorded inputs");
     else Sim->Notify(Replay->Mode()==URoboCellReplaySubsystem::EMode::Recording?"Stop recording first (Ctrl+R)":"Record a replay first (Ctrl+R)");
 }
+bool ARoboCellPlayerController::ClawPress(FName K) {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (!Sim->State().claw.enabled || LabVisible || Walking) return false;
+    if (K=="Grip" || K=="Auto" || K=="Pick") Sim->Queue({ECellAction::ClawGrip});
+    else if (K=="Record") Sim->Queue({ECellAction::Tool});
+    else if (K=="Bounds") ShopOpen=!ShopOpen;
+    else if (ShopOpen && (K=="J1" || K=="J2")) Sim->Queue({ECellAction::Buy,K=="J1"?0:1});
+    // Keys the claw uses (WASD, Q/E, R/F, Shift) and Classic arm controls are swallowed in claw mode.
+    else if (K=="Wire" || K=="Axes" || K=="Stress" || K=="Depth" || K=="Ghost" || K=="Elbow" || K=="Reset" ||
+             K=="Lighting" || K=="Mode" || K=="Playback" || K=="Clear" || K=="More" || K=="Less" ||
+             K=="Next" || K=="Previous" || K.ToString().StartsWith(TEXT("J"))) {}
+    else return false;
+    return true;
+}
+// Claw stick: WASD (or the left stick) relative to the camera, Q/E or triggers lower/raise, R/F or shoulders turn
+// the jaws, Shift is gentle. Sent only when it changes, so the replay log stays small.
+void ARoboCellPlayerController::UpdateClaw() {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (!Sim->State().claw.enabled || !CellCamera || FParse::Param(FCommandLine::Get(),TEXT("RoboCellWorkshopCheck"))) return;
+    // With the Lab or walk mode up, the claw holds still (zero stick) instead of keeping stale input.
+    const bool Active=!LabVisible && !Walking;
+    auto Key=[&](FKey K) { return Active && IsInputKeyDown(K)?1.f:0.f; };
+    auto Axis=[&](FKey K) { return Active?GetInputAnalogKeyState(K):0.f; };
+    float Forward=Key(EKeys::W)-Key(EKeys::S)+Axis(EKeys::Gamepad_LeftY);
+    float Side=Key(EKeys::D)-Key(EKeys::A)+Axis(EKeys::Gamepad_LeftX);
+    const float Up=Key(EKeys::E)-Key(EKeys::Q)+Axis(EKeys::Gamepad_RightTriggerAxis)-Axis(EKeys::Gamepad_LeftTriggerAxis);
+    const int Roll=int(Key(EKeys::R)+Key(EKeys::Gamepad_RightShoulder))-int(Key(EKeys::F)+Key(EKeys::Gamepad_LeftShoulder));
+    const bool Gentle=Key(EKeys::LeftShift)>0 || Key(EKeys::RightShift)>0;
+    if (FMath::Abs(Forward)<.15f) Forward=0;
+    if (FMath::Abs(Side)<.15f) Side=0;
+    const float ViewYaw=CellCamera->GetActorRotation().Yaw;
+    const FVector Move=FRotator(0,ViewYaw,0).Vector()*Forward+FRotator(0,ViewYaw+90,0).Vector()*Side;
+    RoboCell::Vec3 Flat=CorePosition(Move);
+    const float Length=FMath::Sqrt(Flat.x*Flat.x+Flat.z*Flat.z);
+    const float Magnitude=FMath::Min(1.f,FMath::Sqrt(Forward*Forward+Side*Side));
+    if (Length>1e-6f) { Flat.x*=Magnitude/Length; Flat.z*=Magnitude/Length; }
+    const FVector Stick(Flat.x,FMath::Clamp(Up,-1.f,1.f),Flat.z);
+    const int Bits=FMath::Clamp(Roll,-1,1)+1+(Gentle?4:0);
+    if (Bits==LastClawBits && Stick.Equals(LastClawStick,.01)) return;
+    LastClawBits=Bits; LastClawStick=Stick;
+    Sim->Queue({ECellAction::Claw,Bits,{float(Stick.X),float(Stick.Y),float(Stick.Z)}});
+}
+// Headless Order No. 1 check (-OrderNo1 -RoboCellWorkshopCheck): the Core pilot plays through the same commands a
+// player sends, eight fixed steps per frame, until two orders are packed; then the presentation is verified.
+// The pilot's command as the same queued actions a player's input produces.
+void ARoboCellPlayerController::QueuePilot(const RoboCell::PilotCommand& Cmd) {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (Cmd.buy) Sim->Queue({ECellAction::Buy,int(Cmd.upgrade)});
+    if (Cmd.switchTool) Sim->Queue({ECellAction::Tool});
+    Sim->Queue({ECellAction::Claw,Cmd.roll+1+(Cmd.gentle?4:0),Cmd.move});
+    if (Cmd.grip) Sim->Queue({ECellAction::ClawGrip});
+}
+bool ARoboCellPlayerController::StepWorkshopCheck() {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    Sim->FrozenForCapture=true;
+    for (int I=0;I<8 && Sim->State().workshop.ordersDone<2;++I) {
+        QueuePilot(RoboCell::pilotStep(Sim->State(),CheckPilot));
+        Sim->Advance(1);
+    }
+    const auto& S=Sim->State();
+    if (S.workshop.ordersDone<2 && Warmup<3000) return false;
+    // Let the arm actor redraw recycled toys (it refreshes on its own tick) before checking the presentation.
+    if (WorkshopDoneFrame<0) WorkshopDoneFrame=Warmup;
+    if (Warmup<WorkshopDoneFrame+3) return false;
+    int Actors=0, Matching=0;
+    for (TActorIterator<ARoboCellPart> It(GetWorld());It;++It) {
+        ++Actors;
+        if (It->Index<int(S.parts.size()) && It->Kind==S.parts[It->Index].kind) ++Matching;
+    }
+    ARoboCellArm* Arm=nullptr;
+    for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It) Arm=*It;
+    const bool Factory=GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"));
+    const auto& W=S.workshop;
+    const bool Pass=W.ordersDone>=2 && W.coins>0 && W.drops==0 && S.collisionCount==0 && Arm && Arm->HasOrderBox() &&
+        (!Factory || Arm->HasLetter()) && Arm->ProgramGhostPeak>=1 && Actors==int(S.parts.size()) && Matching==Actors;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORKSHOP_CHECK pass=%d orders=%d coins=%d grips=%d slips=%d drops=%d toys=%d actors=%d matching=%d box=%d letter=%d ghost=%d collisions=%d steps=%lld"),
+        Pass,W.ordersDone,W.coins,W.grips,W.slips,W.drops,int(S.parts.size()),Actors,Matching,Arm && Arm->HasOrderBox(),
+        Arm && Arm->HasLetter(),Arm?Arm->ProgramGhostPeak:0,S.collisionCount,Sim->Steps());
+    FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
+    return true;
+}
 void ARoboCellPlayerController::Press(FName K) {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     auto& S=Sim->State();
+    if (ClawPress(K)) return;
     const bool Shift=IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift);
     const bool Ctrl=IsInputKeyDown(EKeys::LeftControl)||IsInputKeyDown(EKeys::RightControl);
     if (!LabVisible && K=="FaultSelect" && GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
@@ -535,8 +638,11 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
         if (CameraMode==0) { Yaw+=X*.4f; Pitch=FMath::Clamp(Pitch-Y*.3f,4.f,87.f); }
         else if (CameraMode==1) Focus+=FVector(Y,-X,0)*Distance*.001;
     }
+    UpdateClaw();
     UpdateView();
     ++Warmup;
+    if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellWorkshopCheck")) && Warmup>=2 && !WorkshopChecked)
+        WorkshopChecked=StepWorkshopCheck();
     if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellFactoryCheck")) && Warmup>=2 && !FactoryChecked) {
         // Runtime navmesh generation is asynchronous; wait for it (bounded) before path queries.
         // Runtime generation only starts after the first ticks, so "not building" on frame 2 means "not started".
@@ -567,7 +673,8 @@ void ARoboCellPlayerController::Capture() {
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
 #endif
-    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("FactoryShot")) ? TEXT("docs/reviews/GATE-06") : FParse::Param(FCommandLine::Get(),TEXT("EnhancedShot")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
+    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("GameShot")) ? TEXT("docs/reviews/GATE-07") :
+        FParse::Param(FCommandLine::Get(),TEXT("FactoryShot")) ? TEXT("docs/reviews/GATE-06") : FParse::Param(FCommandLine::Get(),TEXT("EnhancedShot")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
     IFileManager::Get().MakeDirectory(*Dir,true);
     FString File=Dir/(FPaths::GetBaseFilename(Shot)+TEXT(".png"));
     ShotRequested=true;
@@ -967,6 +1074,7 @@ void ARoboCellHUD::DrawHUD() {
         for (int I=0;I<2;++I) DrawTexture(PC->Eyes[I]->TextureTarget,Canvas->ClipX*.5f*I,0,Canvas->ClipX*.5f,Canvas->ClipY,0,0,1,1,FLinearColor::White,BLEND_Opaque);
     }
     auto& S=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    if (S.workshop.enabled && !PC->LabVisible) { DrawWorkshop(S,PC); return; }
     const TCHAR* Modes[]={TEXT("Manual"),TEXT("IK"),TEXT("Auto")};
     const TCHAR* Cameras[]={TEXT("Orbit"),TEXT("Top"),TEXT("Gripper")};
     auto Ink=FLinearColor::White;
@@ -1062,4 +1170,66 @@ void ARoboCellHUD::DrawHUD() {
     DrawRect(FLinearColor(.2f,.24f,.25f),X+12,77,168,8);
     float RGB[3]; RoboCell::forceColour(S.force,RGB);
     DrawRect(FLinearColor(RGB[0],RGB[1],RGB[2]),X+12,77,168*FMath::Clamp(S.force.smooth/S.force.maxForce(),0.f,1.f),8);
+}
+// Order No. 1 HUD (docs/12): title, coins, the order ticket, tool, grip readout, workbench and the Program 001 note.
+void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController* PC) {
+    using namespace RoboCell;
+    const auto& W=S.workshop;
+    const FLinearColor Ink=FLinearColor::White, Panel(.016f,.031f,.036f,.9f), Amber(.98f,.62f,.16f), Dim(.62f,.68f,.7f);
+    DrawRect(Panel,20,18,318,80);
+    DrawRect(Amber,20,18,4,80);
+    DrawText(TEXT("ORDER No. 1"),Ink,36,27,nullptr,1.25f);
+    DrawText(FString::Printf(TEXT("Night 1    /    Coins  %d"),W.coins),Ink,36,60);
+    // Order ticket.
+    float Y=112;
+    const int Lines=[&]{ int N=0; for (int K=0;K<TOY_KINDS;++K) N+=W.order.need[K]>0; return N; }();
+    DrawRect(FLinearColor(.95f,.92f,.84f,.95f),20,Y,248,40+22*Lines);
+    DrawText(FString::Printf(TEXT("ORDER  #%d"),W.order.number),FLinearColor(.12f,.13f,.2f),32,Y+8,nullptr,1.05f);
+    Y+=34;
+    for (int K=0;K<TOY_KINDS;++K) {
+        if (!W.order.need[K]) continue;
+        const bool Done=W.order.have[K]>=W.order.need[K];
+        DrawText(FString::Printf(TEXT("%s  %d / %d   %s"),Done?TEXT("[x]"):TEXT("[ ]"),W.order.have[K],W.order.need[K],
+            UTF8_TO_TCHAR(W.catalog.toys[K].name)),Done?FLinearColor(.2f,.5f,.25f):FLinearColor(.12f,.13f,.2f),32,Y);
+        Y+=22;
+    }
+    Y+=14;
+    if (W.ordersDone>0)
+        DrawText(FString::Printf(TEXT("Last box  %s  +%d"),W.lastStars==3?TEXT("***"):W.lastStars==2?TEXT("** "):TEXT("*  "),W.lastPayout),Dim,24,Y);
+    // Tool and grip readout (right).
+    const float X=Canvas->ClipX-262;
+    DrawRect(Panel,X,18,242,106);
+    DrawText(FString::Printf(TEXT("Tool   %s%s"),UTF8_TO_TCHAR(W.catalog.tool(W.tool).name),W.padLevel?TEXT(" + pads"):TEXT("")),Ink,X+12,26);
+    int Toy;
+    const auto Grip=previewGrip(S,Toy);
+    if (S.arm.heldPart>=0) DrawText(TEXT("Holding   Space to drop in the box"),Ink,X+12,50);
+    else if (Toy>=0) {
+        const TCHAR* Word=Grip.outcome==GripOutcome::Secure?TEXT("secure"):Grip.outcome==GripOutcome::Wobbly?TEXT("wobbly"):TEXT("will slip");
+        const FLinearColor C=Grip.outcome==GripOutcome::Secure?FLinearColor(.3f,.9f,.45f):Grip.outcome==GripOutcome::Wobbly?Amber:FLinearColor(1,.35f,.25f);
+        DrawText(FString::Printf(TEXT("Grip  %d%%  %s"),FMath::RoundToInt(Grip.quality*100),Word),C,X+12,50);
+        DrawText(FString::Printf(TEXT("centre %d%%   angle %d%%   tool %d%%"),FMath::RoundToInt(Grip.centre*100),
+            FMath::RoundToInt(Grip.alignment*100),FMath::RoundToInt(Grip.fit*100)),Dim,X+12,72);
+    } else DrawText(TEXT("Move over a toy"),Dim,X+12,50);
+    DrawText(W.owned[int(Upgrade::VJaws)]?TEXT("T  Swap tool     B  Workbench"):TEXT("B  Workbench"),Dim,X+12,96);
+    if (PC->ShopOpen) {
+        DrawRect(Panel,X,130,242,30+28*int(Upgrade::Count));
+        DrawText(TEXT("WORKBENCH"),Amber,X+12,136);
+        for (int U=0;U<int(Upgrade::Count);++U)
+            DrawText(W.owned[U]?FString::Printf(TEXT("%d  %s   owned"),U+1,UTF8_TO_TCHAR(W.upgrades[U].name)):
+                FString::Printf(TEXT("%d  %s   %d coins"),U+1,UTF8_TO_TCHAR(W.upgrades[U].name),W.upgrades[U].cost),
+                W.owned[U]||W.coins>=W.upgrades[U].cost?Ink:Dim,X+12,160+28*U);
+    }
+    // Message line (grip results, slip reasons, payouts).
+    if (S.messageTime>0) {
+        const FString Message=UTF8_TO_TCHAR(S.message.c_str());
+        float W2,H2; GetTextSize(Message,W2,H2,nullptr,1.15f);
+        DrawRect(Panel,Canvas->ClipX*.5f-W2*.5f-14,Canvas->ClipY-112,W2+28,34);
+        DrawText(Message,Ink,Canvas->ClipX*.5f-W2*.5f,Canvas->ClipY-105,nullptr,1.15f);
+    }
+    for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It)
+        if (const int Ghost=It->ProgramGhostState())
+            DrawText(Ghost==1?TEXT("PROGRAM 001   playing"):TEXT("PROGRAM 001   INTERRUPTED"),Amber,Canvas->ClipX*.5f-110,26,nullptr,1.1f);
+    const float Bottom=Canvas->ClipY-60;
+    DrawRect(Panel,20,Bottom,Canvas->ClipX-40,42);
+    DrawText(TEXT("WASD  Move     Q / E  Lower / Raise     R / F  Turn jaws     Space  Grip / Release     Shift  Gentle     C  Camera     RMB  Orbit"),Ink,34,Bottom+12);
 }

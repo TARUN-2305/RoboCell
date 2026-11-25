@@ -1,0 +1,347 @@
+// Workshop.cpp - Order No. 1 grab prototype rules (docs/12 §6-§11). Deterministic: a seeded LCG
+// places toys and writes orders; grip and slip follow evaluateGrip() and the claw's own acceleration.
+#include "RoboCell/game/Workshop.h"
+#include "RoboCell/Simulation.h"
+#include "RoboCell/Frames.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace RoboCell {
+namespace {
+uint32_t nextRandom(uint32_t& s) { s = s * 1664525u + 1013904223u; return s >> 8; }
+float unitRandom(uint32_t& s) { return float(nextRandom(s) & 0xFFFF) / 65535.f; }
+
+const ToySpec& specOf(const App& a, const Part& p) { return a.workshop.catalog.toy(ToyKind(p.kind)); }
+
+// Kinds unlock one per finished order: blocks, then balls, ducks and finally plush bears.
+int unlockedKinds(const Workshop& w) { return std::min(TOY_KINDS, 1 + w.ordersDone); }
+
+void writeOrder(Workshop& w) {
+    Order o;
+    o.number = w.order.number + 1;
+    const int kinds = unlockedKinds(w);
+    if (o.number == 1) o.need[int(ToyKind::Block)] = 2;
+    else {
+        const int items = 2 + int(nextRandom(w.rng) % 3);
+        for (int i = 0; i < items; ++i) ++o.need[nextRandom(w.rng) % uint32_t(kinds)];
+        if (o.number == kinds && !o.need[kinds - 1]) o.need[kinds - 1] = 1;   // a new toy shows up in its first order
+    }
+    w.order = o;
+}
+
+bool spotFree(const App& a, const Vec3& p, int ignore) {
+    for (size_t i = 0; i < a.parts.size(); ++i) {
+        const Part& q = a.parts[i];
+        if (int(i) == ignore || q.kind < 0 || q.state != PART_TABLE) continue;
+        const float dx = q.pos.x - p.x, dz = q.pos.z - p.z;
+        if (dx * dx + dz * dz < .38f * .38f) return false;
+    }
+    return true;
+}
+
+Vec3 hopperSpot(App& a, int ignore) {
+    auto& w = a.workshop;
+    Vec3 p;
+    for (int attempt = 0; attempt < 48; ++attempt) {
+        p = {w.hopperMin.x + (w.hopperMax.x - w.hopperMin.x) * unitRandom(w.rng), 0,
+             w.hopperMin.z + (w.hopperMax.z - w.hopperMin.z) * unitRandom(w.rng)};
+        if (spotFree(a, p, ignore)) break;
+    }
+    return p;
+}
+
+void placeToy(App& a, int index, ToyKind kind) {
+    auto& w = a.workshop;
+    Part& p = a.parts[index];
+    p = Part{};
+    p.kind = int(kind);
+    p.colorIndex = int(nextRandom(w.rng) % 3);
+    p.massKg = w.catalog.toy(kind).massKg;
+    p.state = PART_TABLE;
+    p.pos = hopperSpot(a, index);
+    p.yaw = std::floor(unitRandom(w.rng) * 360.f);
+}
+
+// Refill the given part slots so the table holds every toy the current order still needs.
+void stockHopper(App& a, const std::vector<int>& slots) {
+    auto& w = a.workshop;
+    int deficit[TOY_KINDS]{};
+    for (int k = 0; k < TOY_KINDS; ++k) deficit[k] = w.order.need[k] - w.order.have[k];
+    for (const Part& p : a.parts)
+        if (p.kind >= 0 && (p.state == PART_TABLE || p.state == PART_HELD)) --deficit[p.kind];
+    for (int slot : slots) {
+        int kind = -1;
+        for (int k = 0; k < TOY_KINDS && kind < 0; ++k) if (deficit[k] > 0) kind = k;
+        if (kind < 0) kind = int(nextRandom(w.rng) % uint32_t(unlockedKinds(w)));
+        --deficit[kind];
+        placeToy(a, slot, ToyKind(kind));
+    }
+}
+
+void releaseHeld(App& a, bool slipped) {
+    auto& w = a.workshop;
+    const int index = a.arm.heldPart;
+    if (index < 0) return;
+    Part& p = a.parts[index];
+    a.arm.heldPart = -1;
+    a.arm.theta[J_GRIPPER] = 1;
+    p.state = PART_FALLING;
+    p.vy = 0;
+    // Gravity is honest: a slipped toy that happens to be over the box still lands in it.
+    const bool inBox = std::fabs(p.pos.x - w.boxPos.x) <= w.boxHalf - .05f && std::fabs(p.pos.z - w.boxPos.z) <= w.boxHalf - .05f;
+    p.slipped = !inBox;   // updateSimulation lands slipped toys on the table, the rest in the box
+    const bool overTable = std::fabs(p.pos.x) <= TABLE_HALF && std::fabs(p.pos.z) <= TABLE_HALF;
+    p.landY = inBox ? w.boxFloor : overTable ? 0.f : FLOOR_Y;
+    if (!inBox) { w.order.dropped = true; ++w.drops; }
+    if (slipped) { ++w.slips; w.lastSlip = SlipReason::TooFast; ++w.tagSerial; a.showMessage(slipReasonText(SlipReason::TooFast)); }
+}
+
+void completeOrder(App& a) {
+    auto& w = a.workshop;
+    const int stars = 1 + int(!w.order.dropped) + int(!w.order.dropped && w.order.neat);
+    int payout = stars - 1;
+    for (int k = 0; k < TOY_KINDS; ++k) payout += w.order.need[k] * w.catalog.toys[k].coins;
+    w.coins += payout;
+    w.lastPayout = payout;
+    w.lastStars = stars;
+    ++w.ordersDone;
+    char text[96];
+    std::snprintf(text, sizeof text, "Order #%d packed  %s  +%d coins", w.order.number,
+                  stars == 3 ? "***" : stars == 2 ? "**" : "*", payout);
+    a.showMessage(text, 4);
+    std::vector<int> recycled;
+    for (size_t i = 0; i < a.parts.size(); ++i) if (a.parts[i].kind >= 0 && a.parts[i].packed) recycled.push_back(int(i));
+    writeOrder(w);
+    stockHopper(a, recycled);
+}
+} // namespace
+
+float jawYaw(const App& a) { return a.arm.theta[J_BASE] + a.claw.roll; }
+
+Vec3 toyGraspPoint(const App& a, int index) {
+    const Part& p = a.parts[index];
+    return p.pos + Vec3(0, specOf(a, p).height * .5f, 0);
+}
+
+bool orderNeeds(const App& a, ToyKind k) { return a.workshop.order.have[int(k)] < a.workshop.order.need[int(k)]; }
+
+void startWorkshop(App& a) {
+    auto& w = a.workshop;
+    w.enabled = true;
+    w.rng = w.seed;
+    w.coins = w.ordersDone = w.lastPayout = w.lastStars = w.grips = w.slips = w.drops = 0;
+    std::fill(std::begin(w.owned), std::end(w.owned), false);
+    w.padLevel = 0;
+    w.tool = ToolKind::Jaws;
+    w.lastSlip = SlipReason::None;
+    w.lastGrip = GripResult{};
+    w.order = Order{};
+    a.fsm = Behaviour();
+    a.feed.enabled = false;
+    a.physicalDrops = false;
+    a.teach.playing = false;
+    a.bins.clear();
+    a.obstacles.clear();
+    // Act I (docs/12 §15): nobody else is in the hall yet, so the extra safety kit (outer slow zone, light
+    // curtain, event log) is not installed; the basic stop zone still halts the arm if someone walks in.
+    a.guards.twoTier = a.guards.interlocks = a.guards.logging = false;
+    a.parts.assign(size_t(std::max(1, w.hopperToys)), Part{});
+    for (Part& p : a.parts) p.state = PART_QUEUED;   // not on the table until stocked
+    writeOrder(w);
+    std::vector<int> all;
+    for (int i = 0; i < int(a.parts.size()); ++i) all.push_back(i);
+    stockHopper(a, all);
+    auto& c = a.claw;
+    c.enabled = true;
+    c.target = {2.2f, c.carryHeight, 0};
+    c.velocity = c.input = Vec3{};
+    c.rollInput = 0;
+    c.roll = 0;
+    c.gentle = c.autoLift = false;
+    c.acceleration = 0;
+    a.arm.mode = MODE_MANUAL;
+    a.arm.moving = false;
+    a.arm.heldPart = -1;
+    a.arm.theta[J_GRIPPER] = 1;
+    float sol[J_COUNT];
+    if (solveIK(a.arm, c.target, -90, a.arm.elbowUp, sol) == IK_OK)
+        for (int i = 0; i < J_COUNT; ++i) a.arm.theta[i] = sol[i];
+    a.pose = computeFK(a.arm);
+    a.hasTarget = false;
+    a.showMessage("Night 1. One lamp, one arm, one hopper of toys.", 5);
+}
+
+void setClawInput(App& a, const Vec3& move, int roll, bool gentle) {
+    auto& c = a.claw;
+    c.input = {clampf(move.x, -1, 1), clampf(move.y, -1, 1), clampf(move.z, -1, 1)};
+    if (c.input.y != 0) c.autoLift = false;
+    c.rollInput = roll < 0 ? -1 : roll > 0 ? 1 : 0;
+    c.gentle = gentle;
+}
+
+void clawStep(App& a, float dt) {
+    auto& c = a.claw;
+    if (!c.enabled || dt <= 0) return;
+    Vec3 goal{};
+    if (!a.arm.halted) {
+        Vec3 in = c.input;
+        if (c.autoLift) {
+            // Lift to carry height and brake gently, so a wobbly grip survives the stop without Shift.
+            const float brake = c.velocity.y > 0 ? c.velocity.y * c.velocity.y / (2 * c.gentleAccel) : 0.f;
+            in.y = c.target.y + brake < c.carryHeight ? 1.f : 0.f;
+            if (in.y == 0 && c.velocity.y <= 0) c.autoLift = false;
+        }
+        const float flat = std::sqrt(in.x * in.x + in.z * in.z);
+        if (flat > 1) { in.x /= flat; in.z /= flat; }
+        goal = in * ((c.gentle || c.autoLift) ? c.gentleSpeed : c.speed);
+    }
+    const float accel = (c.gentle || c.autoLift) ? c.gentleAccel : c.accel;
+    Vec3 dv = goal - c.velocity;
+    const float change = dv.length(), most = accel * dt;
+    if (change > most) dv = dv * (most / change);
+    c.velocity += dv;
+    c.acceleration = dv.length() / dt;
+    Vec3 next = c.target + c.velocity * dt;
+    next.y = clampf(next.y, c.minHeight, c.maxHeight);
+    const float r = std::sqrt(next.x * next.x + next.z * next.z);
+    if (r > c.maxReach) { next.x *= c.maxReach / r; next.z *= c.maxReach / r; }
+    else if (r < c.minReach) {
+        if (r < 1e-4f) next = {c.minReach, next.y, 0};
+        else { next.x *= c.minReach / r; next.z *= c.minReach / r; }
+    }
+    // The tool flange turns continuously (like a real J6); keep the angle in [-180, 180).
+    if (!a.arm.halted) c.roll = std::fmod(c.roll + float(c.rollInput) * c.rollSpeed * dt + 540.f, 360.f) - 180.f;
+    float sol[J_COUNT];
+    if (solveIK(a.arm, next, -90, a.arm.elbowUp, sol) == IK_OK && tryApplyAngles(a, sol)) c.target = next;
+    else { c.velocity = Vec3{}; c.acceleration = 0; }
+    if (a.arm.heldPart >= 0) {
+        Part& p = a.parts[a.arm.heldPart];
+        p.yaw = jawYaw(a) + p.gripYaw;
+        if (c.acceleration > p.gripLimit) releaseHeld(a, true);
+    }
+}
+
+GripResult previewGrip(const App& a, int& toy) {
+    toy = -1;
+    if (!a.claw.enabled || a.arm.heldPart >= 0) return {};
+    const Vec3 tip = a.pose.tip;
+    float best = a.claw.captureRadius;
+    for (size_t i = 0; i < a.parts.size(); ++i) {
+        const Part& p = a.parts[i];
+        if (p.kind < 0 || p.state != PART_TABLE) continue;
+        const float dx = tip.x - p.pos.x, dz = tip.z - p.pos.z;
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d < best) { best = d; toy = int(i); }
+    }
+    if (toy < 0) return {};
+    const Part& p = a.parts[toy];
+    const ToySpec& spec = specOf(a, p);
+    GripInput in;
+    in.toy = ToyKind(p.kind);
+    in.tool = a.workshop.tool;
+    in.padLevel = a.workshop.padLevel;
+    in.offset = best;
+    in.yawError = foldedYawError(jawYaw(a), p.yaw, spec.yawPeriod);
+    return evaluateGrip(a.workshop.catalog, in);
+}
+
+void clawGrip(App& a) {
+    auto& w = a.workshop;
+    if (!a.claw.enabled) return;
+    if (a.arm.heldPart >= 0) { releaseHeld(a, false); return; }
+    if (a.arm.theta[J_GRIPPER] < .5f) { a.arm.theta[J_GRIPPER] = 1; return; }   // reopen after a miss
+    int toy;
+    const GripResult g = previewGrip(a, toy);
+    ++w.tagSerial;
+    w.lastGrip = g;
+    // The jaws must straddle the toy: the fingertips sit below 80% of its height.
+    if (toy < 0 || a.pose.tip.y > a.parts[toy].pos.y + specOf(a, a.parts[toy]).height * .8f) {
+        a.arm.theta[J_GRIPPER] = .15f;
+        w.lastSlip = SlipReason::NothingThere;
+        w.lastGrip = GripResult{};
+        a.showMessage(slipReasonText(SlipReason::NothingThere), 2);
+        return;
+    }
+    ++w.grips;
+    Part& p = a.parts[toy];
+    const ToySpec& spec = specOf(a, p);
+    if (g.outcome == GripOutcome::SlipLift) {
+        // The jaws close and the toy pops out sideways, away from the jaw centre.
+        a.arm.theta[J_GRIPPER] = .15f;
+        ++w.slips;
+        w.lastSlip = g.reason;
+        Vec3 away(p.pos.x - a.pose.tip.x, 0, p.pos.z - a.pose.tip.z);
+        if (away.length() < 1e-3f) away = yawAxis(jawYaw(a) + 90);
+        p.pos += away.normalized() * .06f;
+        p.yaw += 15;
+        a.showMessage(g.reason == SlipReason::OffCentre ? std::string(slipReasonText(g.reason)) + " (hold Shift for fine moves)"
+                                                         : std::string(slipReasonText(g.reason)), 2.5f);
+        return;
+    }
+    p.state = PART_HELD;
+    p.holdOffset = p.pos - a.pose.tip;
+    p.gripLimit = g.transitLimit;
+    p.gripYaw = p.yaw - jawYaw(a);
+    a.arm.heldPart = toy;
+    // Fingers stop at the toy's surface: the visual chain opens 2.5..9 cm per side (theta 0..1).
+    a.arm.theta[J_GRIPPER] = clampf((spec.halfWidth * Frames{}.LegacyUnitToCm - 2.5f) / 6.5f, .05f, 1);
+    w.lastSlip = SlipReason::None;
+    a.claw.autoLift = true;
+    a.showMessage(g.outcome == GripOutcome::Secure ? "Secure grip" :
+        (std::string("Wobbly grip. ") + slipReasonText(g.reason) + ". Hold Shift to carry it"), 3);
+}
+
+bool buyUpgrade(App& a, Upgrade u) {
+    auto& w = a.workshop;
+    const int i = int(u);
+    if (!w.enabled || i < 0 || i >= int(Upgrade::Count) || w.owned[i]) return false;
+    if (w.coins < w.upgrades[i].cost) {
+        char text[64];
+        std::snprintf(text, sizeof text, "%s needs %d coins", w.upgrades[i].name, w.upgrades[i].cost);
+        a.showMessage(text);
+        return false;
+    }
+    w.coins -= w.upgrades[i].cost;
+    w.owned[i] = true;
+    if (u == Upgrade::RubberPads) w.padLevel = 1;
+    if (u == Upgrade::VJaws && a.arm.heldPart < 0) w.tool = ToolKind::VJaws;
+    a.showMessage(std::string("Bought ") + w.upgrades[i].name);
+    return true;
+}
+
+bool cycleTool(App& a) {
+    auto& w = a.workshop;
+    if (!w.enabled || a.arm.heldPart >= 0) return false;
+    const ToolKind next = w.tool == ToolKind::Jaws && w.owned[int(Upgrade::VJaws)] ? ToolKind::VJaws : ToolKind::Jaws;
+    if (next == w.tool) return false;
+    w.tool = next;
+    a.showMessage(std::string("Tool: ") + w.catalog.tool(next).name);
+    return true;
+}
+
+void workshopStep(App& a, float) {
+    auto& w = a.workshop;
+    if (!w.enabled) return;
+    int rejected = 0;
+    for (size_t i = 0; i < a.parts.size(); ++i) {
+        Part& p = a.parts[i];
+        if (p.kind < 0 || p.state != PART_BIN || p.packed) continue;
+        const ToyKind k = ToyKind(p.kind);
+        if (orderNeeds(a, k)) {
+            ++w.order.have[int(k)];
+            p.packed = true;
+            if (std::fabs(p.pos.x - w.boxPos.x) > w.boxHalf * .6f || std::fabs(p.pos.z - w.boxPos.z) > w.boxHalf * .6f)
+                w.order.neat = false;
+        } else {
+            // Not on this order: set it down beside the box.
+            p.state = PART_TABLE;
+            p.pos = {w.boxPos.x + w.boxHalf + .3f, 0, w.boxPos.z + .35f * float(rejected++ % 3 - 1)};
+            a.showMessage(std::string(w.catalog.toy(k).name) + " is not on this order", 2.5f);
+        }
+    }
+    if (w.order.items() > 0 && w.order.packed() == w.order.items()) completeOrder(a);
+}
+
+} // namespace RoboCell

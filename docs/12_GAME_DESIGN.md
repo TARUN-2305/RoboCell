@@ -1,8 +1,8 @@
-# 12: GAME DESIGN: *Order No. 1* (DRAFT v0.2, under review)
+# 12: GAME DESIGN: *Order No. 1* (v1.0, locked 2026-11-25)
 
-**Status:** v0.2 has the user's answers from 2026-11-25 folded in (§2). The design is not signed off yet. Once it is, it
-replaces the mode and scoring plan in `docs/07` and the Gate 07 wording in `docs/04`.
-**Do not write Phase 7 code from docs/07 or from this file until the user signs it off.**
+**Status:** locked by the user on 2026-11-25 ("Lock it, start"). This is the Phase 7–8 game specification. It
+replaces the mode and scoring plan formerly in `docs/07` (still in git history at tag gate-06) and drives Gate 07 in
+`docs/04`. Changes need a DECISIONS.md row.
 
 ---
 
@@ -30,7 +30,7 @@ The project and code stay *RoboCell*. *Order No. 1* is the game's title, and the
 | 5 | Story | **Yes**, drawing on many films plus the user's references (§13) |
 | 6 | Penalties | **Only where the story asks for them**, otherwise none (§15) |
 | 7 | Name | Claude decides: **Order No. 1** |
-| 8 | Gate 07 | Not answered. The §20 default applies until the user changes it (AGENTS.md rule 10) |
+| 8 | Gate 07 | §20 accepted with the lock |
 
 ## 3. What the references teach us
 ### Games and design writing
@@ -291,7 +291,7 @@ The loop:
 | Determinism | The replay check is extended to a recorded day 1 |
 | Feel | Review screenshots plus a short clip of grabs per toy, reviewed by the user |
 
-## 20. Gate 07 (proposed default, not yet confirmed)
+## 20. Gate 07
 - The grab prototype is reviewed and accepted by the user.
 - Days 1–3 are playable.
 - The economy simulation is within the pacing targets.
@@ -302,13 +302,13 @@ The loop:
 
 The full 20-day story, Acts II–III and the ending land in Gate 08, with UI, audio and polish.
 
-## 21. Small things still open (Claude's defaults apply if the user is silent)
+## 21. Defaults in force (the user may change them)
 - **The founder's name:** shown only as "M." until the end. Default: *Mohan Meridian*, never spoken in full until the ending card. The user may prefer another name.
 - **The arm's name:** chosen by the player. The founder's name for it appears in the notebook.
 - **The radio:** generated ambient music only (docs/11 licensing).
 
-## 22. After sign-off
-1. Update docs/01 (pillars), docs/03 (toy catalogue, tools, grip model, economy, day/order, story beats), docs/04 (Gate 07), and replace docs/07 with this file. Log DECISIONS.
+## 22. Build order
+1. Done 2026-11-25: docs/01 pillars and R5, docs/03 classes, docs/04 Phase 7/8, and docs/07 reduced to the requirements it still carries.
 2. **Grab prototype** in the factory: four toys, claw mode, grip ring, slip reasons, hopper pile, one order box, coins, two upgrades. The user reviews the feel.
 3. Then days 1–3, the economy simulation and the first story beats.
 

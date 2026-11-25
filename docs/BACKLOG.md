@@ -12,3 +12,13 @@
 - The other docs/09 static checks are still missing from Tools/validate/: asset ledger against content, naming conventions, missing references, hard-coded UI strings, duplicate input bindings and texture budget. The ledger check matters as soon as a Tier B pack is imported.
 - Tools/validate/environment.py checks only recipe props. It cannot see the runtime cell (table, belt, Core safety devices), so the feed chute has its own post rather than a bracket on the belt. A runtime bounds check in the factory smoke would cover those.
 - The validator does not flag solid-into-solid interpenetration (for example a duct passing through a beam). Clashes found so far were fixed by hand: the cable trays and ducts were shortened to clear the crane runways.
+
+## From Phase 7 grab prototype (2026-11-25)
+- **Movement size control** (the user's idea from play-test 1, parked by request). The scroll wheel would set the claw's step or speed (the wheel zooms today), as a precision dial for lining up. An alternative is a hold-to-speed-up ramp: a tap nudges about 1 cm, and holding reaches full speed. Today a full-speed tap moves about 7 cm and a Shift tap about 2 cm. Decide after the user's next play with Shift.
+- Hopper pile physics: toys are laid flat by a seeded spread; docs/12 wants a claw-machine pile. Needs Chaos settling reported back through an Observe* call (like ObserveDrop) to keep replays exact.
+- Toy and tool catalogue, economy and upgrade costs are Core defaults (`defaultToyCatalog`, `Workshop::upgrades`); generate `UToyDefinition`/`UToolDefinition`/`UEconomyAsset` DataAssets from a script (Gate 07 requires data in DataAssets).
+- Tool-change stand with its ~4 s cost (docs/12 §10); soft fingers, wide jaws and magnet tools; the paint bench.
+- Toys stack in the box by overlap only (no stacking heights); a toy dropped on another toy on the table interpenetrates.
+- Juice and audio: servo whine, squeak, completion ding, box flaps folding and stamping (Phase 8 with MetaSounds).
+- Day cycle (morning ritual, evening truck and receipt), the teach pendant front end and the economy pacing simulation over 20 days.
+- Program 001 ghost runs on real time and plays the same opening every launch; per-act lengths come with the story-beat table.

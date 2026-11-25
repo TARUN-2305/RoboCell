@@ -4,6 +4,7 @@
 #include "GameFramework/HUD.h"
 #include "Camera/CameraActor.h"
 #include "RoboCell/raster/MiniMap.h"
+#include "RoboCell/game/Pilot.h"
 #include "RoboCellGameMode.generated.h"
 
 UCLASS()
@@ -37,7 +38,18 @@ public:
     int CameraMode=0;
     // Lab console command: RoboCellRename <name> renames the current teach program.
     UFUNCTION(Exec) void RoboCellRename(const FString& Name);
+    // Order No. 1 claw mode (docs/12 §8).
+    bool ShopOpen=false;
 private:
+    void UpdateClaw();
+    bool ClawPress(FName Action);
+    bool StepWorkshopCheck();
+    void QueuePilot(const RoboCell::PilotCommand& Cmd);
+    int LastClawBits=-1;
+    FVector LastClawStick=FVector(1e9);
+    RoboCell::Pilot CheckPilot;
+    bool WorkshopChecked=false;
+    int WorkshopDoneFrame=-1;
     void Press(FName Action);
     bool LabShortcut(FName Action,bool Shift,bool Ctrl);
     void ToggleReplayRecording();
@@ -84,6 +96,7 @@ public:
     virtual void DrawHUD() override;
 private:
     void DrawLab(const RoboCell::App& State);
+    void DrawWorkshop(const RoboCell::App& State,class ARoboCellPlayerController* PC);
     UPROPERTY() TObjectPtr<UTexture2D> MapTexture;
     RoboCell::Canvas MapPixels;
     RoboCell::ClipStats MapCounts;

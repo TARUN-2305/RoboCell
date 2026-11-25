@@ -13,6 +13,7 @@
 #include "RoboCell/safety/Traffic.h"
 #include "RoboCell/TeachState.h"
 #include "RoboCell/Telemetry.h"
+#include "RoboCell/game/Workshop.h"
 
 namespace RoboCell {
 
@@ -30,6 +31,12 @@ struct Part {
     float massKg=.25f;
     bool slipped=false;
     bool unreachable = false;
+    // Order No. 1 toys (docs/12 §9). kind < 0 is the Classic Sierpinski part.
+    int kind = -1;
+    float yaw = 0;          // grasp-axis yaw (deg), see yawAxis()
+    float gripLimit = 0;    // transit acceleration this grip can carry
+    float gripYaw = 0;      // toy yaw relative to the jaws while held
+    bool packed = false;    // counted into the current order
 };
 
 struct Bin {
@@ -100,6 +107,8 @@ struct App {
         bool awaitingArrival=false, failed=false, complete=false;
     } puzzle;
     Telemetry telemetry;
+    ClawState claw;
+    Workshop workshop;
 
     float safetyRadius = 4.1f;      // L1 + L2 + 0.3
     bool  zoneBreached = false;

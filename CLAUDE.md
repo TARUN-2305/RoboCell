@@ -29,8 +29,10 @@ It is a training simulator, not a validated safety tool. That disclaimer must st
   `-RoboCellFactoryCheck` on the factory map (`Saved/Logs/FactoryCheck.log`).
 - `./Tools/perf.ps1 [-Theme Day|Night|Rain]`: 1920×1080 Low frame timing on the factory (`-RoboCellPerf`, `-ForceRes`),
   appends to `docs/perf_log.md`. It restores `Saved/Config/WindowsEditor/GameUserSettings.ini`, because `scalability 0` persists.
-- `./Tools/play.ps1`: playable windowed game on `L_TestCell` (controls are in README.md).
-- `./Tools/shots.ps1 [-Lab|-Motion|-Factory] [-Camera <mark>]`: real-RHI D3D11 review screenshots into `docs/reviews/GATE-0N/`.
+- `./Tools/play.ps1 [-Game]`: playable windowed game. With no flag it opens `L_TestCell`; `-Game` opens the *Order No. 1* grab prototype
+  (factory map, `-OrderNo1 -Theme=Night`). Controls are in README.md.
+- `./Tools/shots.ps1 [-Lab|-Motion|-Factory|-Game] [-Camera <mark>]`: real-RHI D3D11 review screenshots into `docs/reviews/GATE-0N/`
+  (`-Game` → GATE-07 marks; `-Pilot=<steps>` runs the scripted player to a moment, `-GhostAt=<s>` pins the Program 001 ghost).
 - `./Tools/package.ps1`: Shipping BuildCookRun into `Dist/`.
 - `Tools/legacy_export/export.ps1`: builds the legacy code with MSYS2 g++/freeGLUT and regenerates
   `Content/RoboCell/Tests/golden/classic.json` (the parity fixture). It needs a clean pinned `legacy/`.
@@ -40,7 +42,7 @@ Single test or test group (no wrapper; the prefix matches like a filter):
 & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\RoboCell.uproject" -unattended -NullRHI -nosplash "-ExecCmds=Automation RunTests RoboCell.Core.Classic.IK" "-TestExit=Automation Test Queue Empty" "-ReportExportPath=$PWD\Saved\Automation\single"
 ```
 Test namespaces: `RoboCell.Core.Classic.*` (the 28 original legacy checks), `RoboCell.Core.Enhanced.*`,
-`RoboCell.Parity.*` (golden fixtures, mini-map counters), and `RoboCell.Sim.*` (runtime/PIE, e.g.
+`RoboCell.Parity.*` (golden fixtures, mini-map counters), `RoboCell.Core.Game.*` (Order No. 1 grip model, workshop, pilot playthrough), and `RoboCell.Sim.*` (runtime/PIE, e.g.
 `RoboCell.Sim.WorkcellPIE` in the editor module). `-WriteFSM` makes the fault test regenerate `docs/fsm.md`.
 
 ## Architecture
@@ -78,6 +80,13 @@ and never convert ad hoc.
   lines that `smoke.ps1` asserts. When a check's output format changes, update `smoke.ps1` to match.
 - Tunables are `UPROPERTY(Config)` on the subsystem and player controller, set in `Config/DefaultGame.ini`.
   Arm joint limits come from the `DA_ArmConfig` DataAsset (`ArmConfigAsset`).
+
+**The game (*Order No. 1*, docs/12):** `RoboCellCore/Public/RoboCell/game/` holds the toy and tool catalogue with the
+grip-quality model (`Toys.h`), claw mode, hopper, orders, coins and upgrades (`Workshop.h`, state in `App::claw` and
+`App::workshop`, stepped from `updateSimulation`, hashed for replays), and a scripted player (`Pilot.h`). The pilot
+drives Core tests, the `-RoboCellWorkshopCheck` smoke run and review shots through the same claw commands a player
+sends (`ECellAction::Workshop/Claw/ClawGrip/Tool/Buy`). While claw mode is on, `Apply` refuses Classic motion
+actions. Toys are `Part`s with `kind >= 0` (−1 is the Sierpinski part, which stays in the Lab/Classic).
 
 `docs/03_ARCHITECTURE.md` lists the *target* class set (score/shift/progress subsystems, environment, etc.),
 and many of those classes do not exist yet. Check `Source/` before assuming a class exists.

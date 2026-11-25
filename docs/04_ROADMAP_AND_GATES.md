@@ -45,13 +45,25 @@ Tasks: build the factory per docs/06 via `ARoboCellEnvironment` + Python/command
 dynamic props, exterior, audio zones, themes (Day/Night/Rain); obstacle registry; nav mesh; screenshot camera marks.
 **Gate 06:** 8 mandated camera marks rendered and reviewed; env obstacles block the arm in tests; performance budget (docs/10) met on the target machine.
 
-## Phase 7: Game layer (docs/07)
-Tasks: game framework, modes (Academy, Shift, Safety Inspector, Daily, Sandbox), scoring/combo/stars, XP/ranks,
-achievements, unlocks, incident director, replays/ghost, save/load, difficulty, localisation-ready strings.
-**Gate 07:** a full scripted playthrough bot (smoke) completes Academy lesson 1 + Shift 1 and writes a save; score rules unit-tested; save round-trip test; all data in DataAssets.
+## Phase 7: Game layer (docs/12, *Order No. 1*)
+Tasks:
+- the grab prototype first: claw mode, toys, grip quality and slip reasons, hopper, order box, coins;
+- Core grip and economy rules with tests; tools and the tool stand; orders and the day cycle;
+- the teach pendant front end; days 1–3 with the first story beats (Order No. 1 on the board, the Program 001 ghost, M.'s notes);
+- save/load with migration; script-generated DataAssets for toys, tools, economy and story beats;
+- a headless economy and pacing simulation.
+
+**Gate 07:**
+- the user has reviewed and accepted the grab prototype;
+- days 1–3 are playable;
+- the economy simulation is within the docs/12 §11 pacing targets;
+- grip and economy tests pass (≥ 40);
+- save round-trip and migration tests pass;
+- the smoke bot plays day 1 (grab, pack, buy, save, reload);
+- all data lives in DataAssets.
 
 ## Phase 8: UI/UX, audio, VFX polish ★ then Hardening
-Tasks: all screens in docs/08; settings (graphics/audio/accessibility/rebinding); Niagara/MetaSounds; juice; 30-min soak run;
+Tasks: days 4–20, Acts II–III and the Order No. 1 ending (docs/12 §13); all screens in docs/08; settings (graphics/audio/accessibility/rebinding); Niagara/MetaSounds; juice; 30-min soak run;
 perf pass; packaging; README/CHANGELOG/KNOWN_ISSUES/CREDITS; licence ledger audit; final report.
 **Gate 08 (release candidate):** packaged build passes `Tools/smoke.ps1`; soak test passes; no Error-level log lines in smoke; all R1–R9 mapped to evidence in the final report.
 

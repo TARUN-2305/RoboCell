@@ -107,9 +107,23 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     using namespace RoboCell;
     auto& S=WorldState;
     auto& A=S.arm;
+    // Claw mode owns the joints: actions that would start other motion or rebuild the cell are refused.
+    if (S.claw.enabled) switch (Cmd.Action) {
+    case ECellAction::Auto: case ECellAction::Mode: case ECellAction::Grip: case ECellAction::Target:
+    case ECellAction::Step: case ECellAction::Reset: case ECellAction::Preset: case ECellAction::Puzzle:
+    case ECellAction::Conveyor: case ECellAction::PhysicalDrops: case ECellAction::Playback: case ECellAction::Record:
+        S.showMessage("Not available in claw mode"); return;
+    default: break;
+    }
     if (ApplyPuzzle(Cmd)) return;
     const FString ProgramFile=FPaths::ProjectSavedDir()/TEXT("Programs")/(FString(UTF8_TO_TCHAR(S.teach.name.c_str()))+TEXT(".json"));
     switch(Cmd.Action) {
+    // Order No. 1 grab prototype (docs/12). Claw input: Target = (x, vertical, z) stick; Value bits 0-1 roll+1, bit 2 gentle.
+    case ECellAction::Workshop: if (!S.workshop.enabled) startWorkshop(S); break;
+    case ECellAction::Claw: setClawInput(S,Cmd.Target,(Cmd.Value&3)-1,(Cmd.Value&4)!=0); break;
+    case ECellAction::ClawGrip: clawGrip(S); break;
+    case ECellAction::Tool: cycleTool(S); break;
+    case ECellAction::Buy: buyUpgrade(S,Upgrade(FMath::Clamp(Cmd.Value,0,int(Upgrade::Count)-1))); break;
     case ECellAction::Preset: {
         if (A.moving || S.fsm.running || S.teach.playing || A.heldPart>=0 ||
             S.guards.emergency!=StopStage::Ready || S.guards.stop ||

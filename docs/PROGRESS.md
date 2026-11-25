@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 6 in progress on phase/06-environment. Last passed gate: gate-05. The Gate 06 checks below pass, but nothing is committed or tagged yet.
+Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). The grab prototype is playable and verified headlessly. Gate 07 needs the user's feel review and the day cycle, saves and DataAssets.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Commit the Phase 6 work on phase/06-environment, tag gate-06 and fast-forward main (this needs the user's go-ahead; the evidence is in the Phase 6 sections below).
-2. Get user sign-off on docs/12_GAME_DESIGN.md v0.2 (*Order No. 1*: toy factory, hidden-goal story, claw mode). The user answered 7 of 8 questions; Gate 07 uses the §20 default. No Phase 7 code until it is signed off. Then rewrite docs/01/03/04/07 and build the grab prototype first.
-3. Move the Core safety devices (door frame, guard station) into the generated fence line (BACKLOG). This could be done as early Phase 7 groundwork, because Safety Inspector and operator walk need the whole fenced cell.
+1. Play-test 2: the user plays again with Shift for fine aim (play-test 1 is in reviews/GATE-07.md: "hard and cozy, right on the mark"; balls were fixed). Then decide on movement-size control (the scroll-wheel idea in BACKLOG).
+2. Move the catalogue, economy and upgrades into script-generated DataAssets; add the tool stand and soft fingers; build the day cycle (morning ritual, evening truck and receipt, workbench) for days 1–3.
+3. Save/load (`URoboCellSaveGame`, versioned with migration) and the headless 20-day pacing simulation using the Pilot; extend the grip and economy tests toward the Gate 07 bar of 40.
 ## Phase 1 build attempt
 
 Created the UE descriptor, editor/game targets, three module rules and entry points, a module-load automation test, generated-map script and build/test/smoke/package wrappers. L_TestCell creation, editor automation, packaging and gameplay smoke remain unverified. The current smoke wrapper is the Phase 1 editor-map check.
@@ -125,3 +125,43 @@ Later the same day, the user answered (toy factory, finite with a hidden looping
 - the ending reveals the keeper's own name on the letter and closes with a bookend shot and Program 002.
 
 Film techniques are borrowed from The Lion King, Kantara, No Other Choice, Perfect Days, Hugo, The Lunchbox, Up, Toy Story 3, Cinema Paradiso, WALL·E and Pinocchio, with no characters or plots copied. Still unsigned.
+
+## Phase 7 start: *Order No. 1* grab prototype · 2026-11-25
+Phase 6 was committed (`1a2fc2d`, tag gate-06; the design draft followed in `abdd85b`), `main` was fast-forwarded to gate-06, and this branch was cut. docs/12 was locked as v1.0. docs/01 (pillars, R5), docs/03 (classes), docs/04 (Phase 7/8 and Gate 07) and docs/07 (now a pointer plus carried-over requirements) were updated to match.
+
+Built:
+- **Core** `RoboCell/game/`:
+  - `Toys.h`: block, ball, duck, plush bear; old jaws, V-jaws, soft fingers; the grip-quality model with honest slip reasons and transit limits.
+  - `Workshop.h`: claw mode (IK-driven tool tip, a flange roll for the jaws, a gentle mode), a seeded hopper, orders, box packing with stars, coins, and the rubber pads and V-jaws upgrades.
+  - `Pilot.h`: a scripted player that acts only through claw inputs.
+
+  State lives in `App` and is part of the state hash. Classic is untouched (toys have `kind >= 0`).
+- **Runtime:**
+  - `-OrderNo1` starts the workshop in the factory, and `ECellAction::Workshop/Claw/ClawGrip/Tool/Buy` carry player input.
+  - Controls are WASD, Q/E, R/F, Space, Shift and B (also on gamepad).
+  - Toys are built from basic shapes with distinct silhouettes, and the fingers stop at the toy's surface and turn with the jaws.
+  - On screen: the order box, the hopper rim, the grip ring (green, amber, red), and the HUD (ticket, coins, tool, grip breakdown, workbench).
+  - Story touches: the **Order No. 1 letter** on the board beside Cell A, and the **Program 001 ghost** reaching and freezing when the arm wakes.
+  - `./Tools/play.ps1 -Game` launches it.
+- **Evidence:**
+  - `Tools/ci_local.ps1` exited 0, with 30/30 tests in Saved/Automation/8ef53fd3-1443-4118-bfda-23e8cbe3cb3a/index.json. New: `RoboCell.Core.Game.Grip`, `.Workshop` and `.Playthrough`. The pilot packs 6 orders in 148.9 s with 0 slips, 0 drops and 0 collisions; first coin at 14.9 s, pads at 40.8 s, and the run is bit-identical when repeated.
+  - Smoke now includes `ROBOCELL_WORKSHOP_CHECK pass=1 orders=2 coins=10 grips=5 slips=0 drops=0 toys=10 actors=10 matching=10 box=1 letter=1 ghost=1 collisions=0`.
+  - Classic (2673 ticks), replay (hash e89705dab8b47f81, 2 matches), Chaos (3/3/3) and the factory check (8/8 zones) are unchanged.
+  - Four review shots are in reviews/GATE-07.md. Fixes made during review: the letter's layout and smudge, and no extra safety kit in Act I.
+- **Bugs found and fixed during the build:**
+  - The jaw roll was clamped at ±180°, so the pilot could no longer align once enough roll had built up; it now wraps continuously, like a real J6 flange.
+  - The world check compared toy actors in the same frame a toy was recycled; it now verifies three frames later.
+- **Not done** (in BACKLOG and GATE-07.md): pile physics in the hopper, DataAssets, the tool stand and more tools, the day cycle, saves, the pacing simulation, audio and juice, and the user's feel review.
+
+## Play-test 1 · 2026-11-25
+The user played `./Tools/play.ps1 -Game`. Verdict: "hard and cozy, right on the mark"; they packed two blocks. Balls were near impossible. Two causes:
+- With the old jaws, the amber window was about 1.2 cm.
+- The automatic lift stopped with a jolt that exceeded every wobbly grip's transit limit.
+
+Changes:
+- Ball tolerance raised to 12 cm and old-jaw ball fit to 0.58.
+- The lift now brakes gently.
+- Wobbly and off-centre messages now point to Shift.
+- 10 new checks across Grip and Workshop.
+
+The user's scroll-wheel step idea is parked in BACKLOG. Details are in reviews/GATE-07.md and DECISIONS. `Tools/ci_local.ps1` exited 0: 30/30 tests (Saved/Automation/a5d12337-27fb-497e-8f82-d79faeb2f0e9). Workshop, replay (e89705dab8b47f81), Chaos (3/3/3) and factory (8/8) checks are unchanged.

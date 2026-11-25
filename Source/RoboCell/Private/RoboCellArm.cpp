@@ -13,6 +13,7 @@
 #include "DrawDebugHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "Components/TextRenderComponent.h"
 
 namespace {
 const FColor Graphite(44,56,62), Steel(102,122,128), Amber(246,149,36), Ivory(195,203,195);
@@ -57,10 +58,10 @@ void Beam(UStaticMeshComponent* C,FVector A,FVector B,double Width,double Height
 }
 using FMeshes=TArray<TObjectPtr<UStaticMeshComponent>>;
 // Pose the visual chain (3 links, 3 joints, palm, 2 fingers) from forward kinematics.
-void PoseChain(const RoboCell::ArmPose& P,float Grip,const FMeshes& Links,const FMeshes& Joints,UStaticMeshComponent* PalmBar,const FMeshes& Fingers) {
+void PoseChain(const RoboCell::ArmPose& P,float Grip,const FMeshes& Links,const FMeshes& Joints,UStaticMeshComponent* PalmBar,const FMeshes& Fingers,const FVector* SideOverride=nullptr) {
     const FVector Tip=CellPosition(P.tip);
     const FVector Axis=CellPosition(P.frame[4].column(0)).GetSafeNormal();
-    const FVector Side=CellPosition(P.frame[4].column(2)).GetSafeNormal();
+    const FVector Side=SideOverride?*SideOverride:CellPosition(P.frame[4].column(2)).GetSafeNormal();
     const FVector Palm=Tip-12.5*Axis;
     const FVector Points[]={CellPosition(P.shoulder),CellPosition(P.elbow),CellPosition(P.wrist),Palm};
     for(int I=0;I<3;++I) {
@@ -97,6 +98,7 @@ UStaticMeshComponent* ARoboCellFixture::Shape(const TCHAR* Mesh,FVector Pos,FVec
     C->SetRelativeLocation(Pos);
     C->SetRelativeScale3D(Size/100);
     C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    if (bNavInert) C->SetCanEverAffectNavigation(false);
     C->RegisterComponent();
     return C;
 }
@@ -133,6 +135,7 @@ int ARoboCellBin::MatchingPartsInside() const {
 void ARoboCellPart::Build(int PartIndex) {
     Index=PartIndex;
     auto& State=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State();
+    if (State.parts[Index].kind>=0) { BuildToy(State.parts[Index]); return; }
     SetActorLocation(CellPosition(State.parts[Index].pos));
     auto* Centre=NewObject<USphereComponent>(this);
     AddInstanceComponent(Centre);
@@ -162,7 +165,44 @@ void ARoboCellPart::Build(int PartIndex) {
     M->SetCustomDepthStencilValue(Index+1);
     Surface=M;
 }
+// Order No. 1 toys (docs/12 §9) from engine basic shapes. The grasp axis (jaw-closing direction) is local Y;
+// every toy also differs by silhouette and a cream pattern, so colour is never the only cue.
+void ARoboCellPart::BuildToy(const RoboCell::Part& P) {
+    Kind=P.kind; Colour=P.colorIndex;
+    bNavInert=true;
+    const FColor Bright[]={FColor(231,72,61),FColor(48,181,111),FColor(66,134,237)};
+    const FColor Brown[]={FColor(150,98,58),FColor(196,146,92),FColor(122,86,66)};
+    const FColor Cream(240,232,210), Duck(250,206,48), Beak(240,120,40), Ink(30,30,34);
+    const int C=FMath::Clamp(P.colorIndex,0,2);
+    switch (RoboCell::ToyKind(P.kind)) {
+    case RoboCell::ToyKind::Block:
+        Shape(Cube,{0,0,7.5},{15,15,15},Bright[C]);
+        Shape(Cube,{0,0,15.1},{9,9,.4},Cream);
+        break;
+    case RoboCell::ToyKind::Ball:
+        Shape(Sphere,{0,0,8},{16,16,16},Bright[C]);
+        Shape(Cylinder,{0,0,8},{16.4,16.4,3},Cream);
+        break;
+    case RoboCell::ToyKind::Duck:
+        Shape(Sphere,{0,0,6},{20,12,11},Duck);
+        Shape(Sphere,{6,0,13},{9,9,9},Duck);
+        Shape(TEXT("Cone"),{11.5,0,12.5},{4,4,5},Beak)->SetRelativeRotation(FRotator(-90,0,0));
+        for (int Side:{-1,1}) Shape(Sphere,{9,Side*3.,15},{1.6,1.6,1.6},Ink);
+        break;
+    default:
+        Shape(Sphere,{0,0,7},{13,15,14},Brown[C]);
+        Shape(Sphere,{0,0,17},{11,11,10},Brown[C]);
+        for (int Side:{-1,1}) {
+            Shape(Sphere,{0,Side*4.5,22},{4.5,4.5,4.5},Brown[C]);
+            Shape(Sphere,{1,Side*7.5,9},{4,4,6},Brown[C]);
+        }
+        Shape(Sphere,{5,0,16},{4,5,3.5},Cream);
+        break;
+    }
+    SetActorLocation(CellPosition(P.pos));
+}
 void ARoboCellPart::SetTwoSided(bool Enabled) {
+    if (!Surface) return;
     const auto& Data=Gasket(GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().set.sierpinskiDepth);
     if (!Enabled) { Surface->ClearMeshSection(1); return; }
     auto Back=Data.Indices;
@@ -239,9 +279,17 @@ void ARoboCellArm::BeginPlay() {
     for(int I=0;I<int(S.parts.size());++I) {
         auto* P=GetWorld()->SpawnActor<ARoboCellPart>(); P->Build(I); Parts.Add(P);
     }
+    if (S.workshop.enabled) BuildWorkshop(S);
     Refresh();
 }
-void ARoboCellArm::Tick(float Dt) { Super::Tick(Dt); Refresh(); }
+void ARoboCellArm::Tick(float Dt) {
+    Super::Tick(Dt);
+    // Review shots pin the ghost at a moment (-GhostAt=seconds); otherwise it runs on real time.
+    float Pinned=-1;
+    if (GhostClock>=0 && FParse::Value(FCommandLine::Get(),TEXT("GhostAt="),Pinned)) GhostClock=Pinned;
+    else if (GhostClock>=0) GhostClock+=Dt;
+    Refresh();
+}
 void ARoboCellArm::RefreshGuards(const RoboCell::App& S) {
     const auto& G=S.guards;
     const bool Visible=G.twoTier || G.interlocks || G.logging || G.bypass || G.emergency!=RoboCell::StopStage::Ready;
@@ -360,7 +408,8 @@ void ARoboCellArm::Refresh() {
             if (I%4==0) DrawDebugLine(GetWorld(),Tip+D*NearRadius,Far+D*FarRadius,Color);
         }
     }
-    PoseChain(P,S.arm.theta[RoboCell::J_GRIPPER],Links,Joints,PalmBar,Fingers);
+    const FVector JawSide=CellPosition(RoboCell::yawAxis(RoboCell::jawYaw(S))).GetSafeNormal();
+    PoseChain(P,S.arm.theta[RoboCell::J_GRIPPER],Links,Joints,PalmBar,Fingers,S.claw.enabled?&JawSide:nullptr);
     for(int I=0;I<3;++I) Links[I]->SetMaterial(0,Paint(S.arm.linkHit[I]?FColor::Red:(I==2?Steel:Amber)));
     for(int I=0;I<2;++I) Fingers[I]->SetMaterial(0,Paint(S.arm.linkHit[2]?FColor::Red:Graphite));
     RefreshGhost(S);
@@ -374,7 +423,14 @@ void ARoboCellArm::Refresh() {
         for (int I=0;I<=12;++I) Belt->Shape(Cube,Center+FVector(0,(I/12.-.5)*Length,.3),{40,1,1},Steel);
     }
     if (Belt) { Belt->SetActorHiddenInGame(!S.feed.enabled); Belt->SetActorEnableCollision(S.feed.enabled); }
-    for(int I=0;I<Parts.Num();++I) {
+    if (S.workshop.enabled) RefreshWorkshop(S);
+    for(int I=0;I<Parts.Num() && I<int(S.parts.size());++I) {
+        if (S.parts[I].kind!=Parts[I]->Kind || (S.parts[I].kind>=0 && S.parts[I].colorIndex!=Parts[I]->Colour)) {
+            // A packed toy went back to the hopper as a different toy: rebuild its actor.
+            Parts[I]->Destroy();
+            Parts[I]=GetWorld()->SpawnActor<ARoboCellPart>();
+            Parts[I]->Build(I);
+        }
         const bool Visible=S.parts[I].state!=RoboCell::PART_QUEUED;
         Parts[I]->SetActorHiddenInGame(!Visible);
         Parts[I]->SetActorEnableCollision(Visible);
@@ -407,12 +463,107 @@ void ARoboCellArm::BuildGhost() {
 void ARoboCellArm::RefreshGhost(const RoboCell::App& S) {
     if (!GhostPalm) return;
     const float* Pose=S.puzzle.level?S.puzzle.draft:S.teach.preview?S.teach.selectedPose():nullptr;
+    // Program 001 (docs/12 §13.2): the founder's last recorded motion plays as a ghost when the arm wakes.
+    // It reaches into empty air, closes softly, starts to turn toward the bench and freezes mid-move.
+    float Program[RoboCell::J_COUNT];
+    const int Stage=ProgramGhostState();
+    if (!Pose && Stage) {
+        struct FKey { float Time; float Theta[RoboCell::J_COUNT]; };
+        static const FKey Keys[]={{2.0f,{70,30,-62,-58,1}},{3.2f,{70,30,-62,-58,.35f}},{5.4f,{125,42,-78,-52,.35f}}};
+        const float T=FMath::Min(GhostClock,4.6f);   // frozen at about 60% of the turn
+        const float* From=GhostStart;
+        float Start=0;
+        for (const auto& Key:Keys) {
+            if (T<=Key.Time) {
+                const float A=FMath::SmoothStep(0.f,1.f,(T-Start)/(Key.Time-Start));
+                for (int J=0;J<RoboCell::J_COUNT;++J) Program[J]=FMath::Lerp(From[J],Key.Theta[J],A);
+                break;
+            }
+            From=Key.Theta; Start=Key.Time;
+        }
+        // The frozen ghost flickers in its last second, then fades out.
+        if (Stage==1 || GhostClock<6.5f || FMath::Frac(GhostClock*4)<.75f) Pose=Program;
+    }
     const bool Show=Pose!=nullptr;
     for (UStaticMeshComponent* C:GhostLinks) C->SetVisibility(Show);
     for (UStaticMeshComponent* C:GhostJoints) C->SetVisibility(Show);
     for (UStaticMeshComponent* C:GhostFingers) C->SetVisibility(Show);
     GhostPalm->SetVisibility(Show);
     if (Show) PoseChain(RoboCell::computeFK(S.arm,Pose),Pose[RoboCell::J_GRIPPER],GhostLinks,GhostJoints,GhostPalm,GhostFingers);
+}
+int ARoboCellArm::ProgramGhostState() const {
+    if (GhostClock<0 || GhostClock>7.5f) return 0;
+    return GhostClock<4.6f?1:2;
+}
+void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
+    const auto& W=S.workshop;
+    const FColor Kraft(201,162,111), Card(196,150,98), Rail(52,62,66);
+    OrderBox=GetWorld()->SpawnActor<ARoboCellFixture>();
+    OrderBox->SetActorLocation(CellPosition(W.boxPos));
+    const double Half=CellPosition({W.boxHalf,0,0}).Size();
+    OrderBox->Shape(Cube,{0,0,1},{Half*2,Half*2,2},Card);
+    for (int Side:{-1,1}) {
+        OrderBox->Shape(Cube,{Side*(Half-1),0,10},{2,Half*2,18},Kraft);
+        OrderBox->Shape(Cube,{0,Side*(Half-1),10},{Half*2-4,2,18},Kraft);
+    }
+    // Hopper tray rim around the toy area.
+    const FVector A=CellPosition(W.hopperMin), B=CellPosition(W.hopperMax);
+    const FVector Lo(FMath::Min(A.X,B.X),FMath::Min(A.Y,B.Y),0), Hi(FMath::Max(A.X,B.X),FMath::Max(A.Y,B.Y),0);
+    const FVector Mid=(Lo+Hi)*.5, Size=Hi-Lo+FVector(40,40,0);
+    const FVector Origin=OrderBox->GetActorLocation();
+    for (int Side:{-1,1}) {
+        OrderBox->Shape(Cube,FVector(Mid.X+Side*Size.X*.5,Mid.Y,1.5)-Origin,{2,Size.Y,3},Rail);
+        OrderBox->Shape(Cube,FVector(Mid.X,Mid.Y+Side*Size.Y*.5,1.5)-Origin,{Size.X,2,3},Rail);
+    }
+    // Order No. 1: a child's letter pinned on the order board beside Cell A (factory only).
+    if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
+        Letter=GetWorld()->SpawnActor<ARoboCellFixture>();
+        Letter->SetActorLocation(FVector(420,673,182));
+        Letter->Shape(Cube,{0,0,0},{34,.6,44},FColor(244,238,222));
+        Letter->Shape(Sphere,{0,-.8,20},{2.2,2.2,2.2},FColor(200,40,40));
+        // One text line per component: a child's hand-printed lines, then a water-smudged signature.
+        auto Line=[&](const TCHAR* Words,double Z,float Size) {
+            auto* Text=NewObject<UTextRenderComponent>(Letter);
+            Letter->AddInstanceComponent(Text);
+            Text->SetupAttachment(Letter->GetRootComponent());
+            Text->SetRelativeLocationAndRotation(FVector(0,-.7,Z),FRotator(0,-90,0));
+            Text->SetHorizontalAlignment(EHTA_Center);
+            Text->SetVerticalAlignment(EVRTA_TextCenter);
+            Text->SetWorldSize(Size);
+            Text->SetTextRenderColor(FColor(38,48,112));
+            Text->SetText(FText::FromString(Words));
+            Text->RegisterComponent();
+        };
+        Line(TEXT("ORDER No. 1"),14,3.0f);
+        const TCHAR* Body[]={TEXT("Dear Meridian,"),TEXT("please make me a bear"),TEXT("with one blue ear"),
+            TEXT("like my old one."),TEXT("I'll come back for it.")};
+        for (int I=0;I<5;++I) Line(Body[I],7-I*3.6,2.1f);
+        Line(TEXT("-"),-14,2.1f);
+        Letter->Shape(Cube,{-6,-.45,-14},{12,.2,3.2},FColor(168,178,204));   // the smudged name
+    }
+    for (int J=0;J<RoboCell::J_COUNT;++J) GhostStart[J]=S.arm.theta[J];
+    GhostClock=0;
+}
+void ARoboCellArm::RefreshWorkshop(const RoboCell::App& S) {
+    ProgramGhostPeak=FMath::Max(ProgramGhostPeak,ProgramGhostState());
+    for (int I=0;I<Parts.Num() && I<int(S.parts.size());++I)
+        if (S.parts[I].kind>=0) Parts[I]->SetActorRotation(FRotator(0,90-S.parts[I].yaw,0));
+    if (S.arm.heldPart>=0) return;
+    // Grip ring: the grip the player would get right now (green secure, amber wobbly, red slips).
+    int Toy;
+    const auto Grip=RoboCell::previewGrip(S,Toy);
+    const FVector Tip=CellPosition(S.pose.tip);
+    FVector Centre(Tip.X,Tip.Y,1);
+    double Radius=10;
+    FColor Color(150,160,165);
+    if (Toy>=0) {
+        const auto& Spec=S.workshop.catalog.toy(RoboCell::ToyKind(S.parts[Toy].kind));
+        Centre=CellPosition(S.parts[Toy].pos)+FVector(0,0,1);
+        Radius=CellPosition({Spec.halfWidth,0,0}).Size()+5;
+        Color=Grip.outcome==RoboCell::GripOutcome::Secure?FColor(70,220,110):Grip.outcome==RoboCell::GripOutcome::Wobbly?FColor(250,180,40):FColor(235,70,55);
+    }
+    DrawDebugCircle(GetWorld(),Centre,Radius,32,Color,false,-1,0,1.5f,FVector::ForwardVector,FVector::RightVector,false);
+    DrawDebugLine(GetWorld(),Tip,FVector(Tip.X,Tip.Y,Centre.Z),Color,false,-1,0,.5f);
 }
 bool ARoboCellArm::GhostVisible() const {
     return GhostPalm && GhostPalm->IsVisible();

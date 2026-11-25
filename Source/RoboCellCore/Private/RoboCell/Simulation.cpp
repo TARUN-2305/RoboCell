@@ -214,6 +214,7 @@ void updateSimulation(App& a, float dt) {
     else if (halt && !a.arm.halted) { a.showMessage("SAFETY STOP: operator inside the safety zone"); a.playBeep(); }
     if (!halt && a.arm.halted) a.showMessage("Safety zone clear - resuming", 2.0f);
     a.arm.halted = halt;
+    if (a.claw.enabled) clawStep(a, dt);   // Order No. 1 claw mode drives the joints directly through IK
     if (a.feed.enabled) {
         updateFault(a);
         if (a.feed.active==CellFault::None) advanceFeed(a,dt);
@@ -277,6 +278,7 @@ void updateSimulation(App& a, float dt) {
             if (p.pos.y <= p.landY) { p.pos.y = p.landY; p.vy = 0; p.state = p.slipped?PART_TABLE:PART_BIN; }
         }
     }
+    if (a.workshop.enabled) workshopStep(a, dt);
     for (size_t i=0;i<a.parts.size() && i<32;++i) {
         if (a.parts[i].state!=PART_BIN) continue;
         const unsigned bit=1u<<i;

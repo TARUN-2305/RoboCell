@@ -43,6 +43,19 @@ uint64_t stateHash(const App& a) {
     for (const auto& w:a.teach.waypoints) for (float v:w) d.add(v);
     d.add(a.teach.playing); d.add(a.teach.index);
     d.add(a.shiftScore.incidents); d.add(a.shiftScore.bypassCredited); d.add(a.shiftScore.bypassParts);
+    if (a.claw.enabled) {
+        d.add(a.claw.target); d.add(a.claw.velocity); d.add(a.claw.input); d.add(a.claw.roll);
+        d.add(a.claw.rollInput); d.add(a.claw.gentle); d.add(a.claw.autoLift);
+    }
+    if (a.workshop.enabled) {
+        const auto& w=a.workshop;
+        d.add(w.rng); d.add(w.coins); d.add(w.ordersDone); d.add(w.padLevel); d.add(int(w.tool));
+        d.add(w.grips); d.add(w.slips); d.add(w.drops);
+        for (bool owned:w.owned) d.add(owned);
+        d.add(w.order.number); d.add(w.order.dropped); d.add(w.order.neat);
+        for (int k=0;k<TOY_KINDS;++k) { d.add(w.order.need[k]); d.add(w.order.have[k]); }
+        for (const auto& p:a.parts) { d.add(p.kind); d.add(p.yaw); d.add(p.gripLimit); d.add(p.packed); }
+    }
     if (a.puzzle.level) {
         d.add(a.puzzle.level); d.add(a.puzzle.reached); d.add(a.puzzle.complete);
         d.add(a.puzzle.failed); d.add(a.puzzle.awaitingArrival);

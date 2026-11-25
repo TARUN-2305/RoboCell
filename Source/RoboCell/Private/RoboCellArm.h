@@ -10,6 +10,7 @@ public:
     ARoboCellFixture();
     UStaticMeshComponent* Shape(const TCHAR* Mesh,FVector Pos,FVector Size,FColor Color);
     UMaterialInstanceDynamic* Paint(FColor Color);
+    bool bNavInert=false;   // moving props (toys) opt out of navigation before registering
 private:
     UPROPERTY() TMap<FColor,TObjectPtr<UMaterialInstanceDynamic>> Materials;
 };
@@ -28,7 +29,9 @@ class ARoboCellPart : public ARoboCellFixture {
     GENERATED_BODY()
 public:
     int Index=0;
+    int Kind=-1, Colour=-1;   // Order No. 1 toy built for this slot (-1: Sierpinski part)
     void Build(int PartIndex);
+    void BuildToy(const RoboCell::Part& Part);
     void SyncPhysical(const RoboCell::App& State,float Dt);
     void SetTwoSided(bool Enabled);
 private:
@@ -47,6 +50,11 @@ public:
     void HideLocalOperator(bool Hidden) { if (Operator) Operator->SetActorHiddenInGame(Hidden); }
     void SetStress(bool Enabled,int Mode);
     bool GhostVisible() const;
+    // Program 001 ghost (docs/12 §13.2): 0 idle, 1 playing, 2 frozen mid-reach.
+    int ProgramGhostState() const;
+    int ProgramGhostPeak=0;
+    bool HasOrderBox() const { return OrderBox!=nullptr; }
+    bool HasLetter() const { return Letter!=nullptr; }
 private:
     UPROPERTY() TArray<TObjectPtr<AActor>> StressActors;
     UPROPERTY() TObjectPtr<UStaticMesh> StressMesh;
@@ -76,4 +84,11 @@ private:
     void BuildGhost();
     void RefreshGhost(const RoboCell::App& State);
     UPROPERTY() TArray<TObjectPtr<ARoboCellPart>> Parts;
+    // Order No. 1 grab prototype presentation.
+    void BuildWorkshop(const RoboCell::App& State);
+    void RefreshWorkshop(const RoboCell::App& State);
+    UPROPERTY() TObjectPtr<ARoboCellFixture> OrderBox;
+    UPROPERTY() TObjectPtr<ARoboCellFixture> Letter;
+    float GhostClock=-1;
+    float GhostStart[RoboCell::J_COUNT]{};
 };

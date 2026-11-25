@@ -7,7 +7,7 @@ RoboCell/
 ├─ RoboCell.uproject                 (EngineAssociation = installed version, e.g. 5.8)
 ├─ Config/                           DefaultEngine/Game/Input/Scalability ini
 ├─ Source/
-│  ├─ RoboCellCore/                  PURE C++ (no UObject). Math, Frames, Arm, IK, Behaviour, Physics, Raster, Geometry, Scoring rules
+│  ├─ RoboCellCore/                  PURE C++ (no UObject). Math, Frames, Arm, IK, Behaviour, Physics, Raster, Geometry, Game (toys, grip model, claw control, orders, economy)
 │  ├─ RoboCell/                      Runtime module: actors, components, subsystems, game framework, UI, save
 │  │   ├─ Private/Tests/             Automation specs
 │  └─ RoboCellEditor/                Editor-only: level builders, asset generators, validators
@@ -30,7 +30,7 @@ Module deps: `RoboCell → RoboCellCore`; `RoboCellEditor → RoboCell`. Core ha
 |---|---|
 | `URoboCellSimSubsystem` (WorldSubsystem) | Owns Core sim, fixed-step ticking, command queue, events out |
 | `ARoboCellArm` | Visual arm: mesh chain posed from `FArmState`; sockets (gripper, tool tip, cam) |
-| `ARoboCellPart` | Sierpinski pyramid part; colour/palette id; grasp attach; Chaos physics when dropped |
+| `ARoboCellPart` | A toy (docs/12 §9) or, in RoboCell Lab/Classic, a Sierpinski pyramid; kind and colour id; grasp attach; Chaos physics when dropped |
 | `ARoboCellBin` | Bin with trigger volume; accepted colour; counters |
 | `ARoboCellOperator` | Character (NPC patrol + player-controlled mode) |
 | `ARoboCellSafetyZone` | Two-tier volume (slow/stop), flashing material, beacon link |
@@ -40,14 +40,14 @@ Module deps: `RoboCell → RoboCellCore`; `RoboCellEditor → RoboCell`. Core ha
 | `URoboCellObstacleRegistry` | Collects AABB/capsule obstacles from environment actors into Core |
 | `ARoboCellGameMode`, `ARoboCellPlayerController`, `ARoboCellPawn` (camera rig) | Framework |
 | `URoboCellGameInstance` | Settings, save/load, command-line flags (`-RoboCellShot`, `-RoboCellSmoke`) |
-| `URoboCellProgressSubsystem` | XP, rank, unlocks, achievements, stats (persisted via `URoboCellSaveGame`) |
-| `URoboCellScoreSubsystem` | Consumes sim events → score, combo, stars (rules in Core) |
-| `URoboCellShiftSubsystem` | Runs a `UShiftDefinition`: orders, timer, incidents, results |
-| `URoboCellIncidentDirector` | Schedules random/scripted incidents (docs/07) |
+| `URoboCellDaySubsystem` | Runs a day: morning ritual, orders on the board, evening truck and receipt, workbench; owns coins and unlocks through the Core economy |
+| `URoboCellStorySubsystem` | Evaluates `UStoryBeatAsset` rows (conditions → letters, notes, notebook pages, world changes) and drives the Order No. 1 and Program 001 threads |
+| `URoboCellProgressSubsystem` | Day, unlocks, tools, sticker book and stats (persisted via `URoboCellSaveGame`) |
+| `URoboCellHappeningDirector` | Gentle, seeded happenings (jam, a rolling ball, a power flicker, a worker wanders in), replacing the old incident director |
 | `URoboCellAudioSubsystem` | Ambient zones, adaptive layers, UI sounds |
 | `URoboCellLabSubsystem` | Theory overlays, algorithm toggles, mini-map renderer, render-cost demo |
 | `URoboCellReplaySubsystem` | Record/play inputs, ghost arm |
-| `UShiftDefinition`, `UAchievementDefinition`, `URankDefinition`, `UPartDefinition`, `UArmConfigAsset`, `UEnvironmentLayoutAsset`, `UEnvironmentThemeAsset`, `UPropSwapTable` | Data assets |
+| `UToyDefinition`, `UToolDefinition`, `UEconomyAsset`, `UDayDefinition`, `UStoryBeatAsset`, `UStickerDefinition`, `UArmConfigAsset`, `UEnvironmentLayoutAsset`, `UEnvironmentThemeAsset`, `UPropSwapTable` | Data assets |
 
 ## Rendering / project settings baseline
 Lumen GI + reflections, Virtual Shadow Maps, Nanite on static meshes where applicable, TSR, scalability groups

@@ -20,3 +20,7 @@ if (!(Select-String -LiteralPath $dropLog -SimpleMatch 'ROBOCELL_CHAOS_CHECK pas
 $factoryLog="$Repo/Saved/Logs/FactoryCheck.log"
 Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_Factory_Persistent','-game','-RoboCellFactoryCheck','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$factoryLog")
 if (!(Select-String -LiteralPath $factoryLog -SimpleMatch 'ROBOCELL_FACTORY_CHECK pass=1' -Quiet)) { throw "Factory environment check failed. See $factoryLog" }
+# Order No. 1 grab prototype (docs/12): the scripted pilot packs two orders through the player's claw commands.
+$workshopLog="$Repo/Saved/Logs/WorkshopCheck.log"
+Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_Factory_Persistent','-game','-OrderNo1','-RoboCellWorkshopCheck','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$workshopLog")
+if (!(Select-String -LiteralPath $workshopLog -SimpleMatch 'ROBOCELL_WORKSHOP_CHECK pass=1' -Quiet)) { throw "Order No. 1 workshop check failed. See $workshopLog" }

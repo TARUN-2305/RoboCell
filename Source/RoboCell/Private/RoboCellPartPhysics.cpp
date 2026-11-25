@@ -4,6 +4,7 @@
 
 void ARoboCellPart::SyncPhysical(const RoboCell::App& state, float dt) {
     const auto& part=state.parts[Index];
+    if (Kind>=0) { SetActorLocation(CellPosition(part.pos)); return; }   // toys: Core-driven, yaw set by the arm
     auto* sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     if (state.physicalDrops && part.state==RoboCell::PART_FALLING) {
         if (!Falling) {
