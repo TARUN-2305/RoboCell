@@ -11,6 +11,13 @@
 
 void URoboCellSimSubsystem::Initialize(FSubsystemCollectionBase& Collection) {
     Super::Initialize(Collection);
+    ConfigureState();
+}
+void URoboCellSimSubsystem::ConfigureState() {
+    auto& Score=WorldState.shiftScore;
+    Score.correctPoints=CorrectPartPoints; Score.wrongPenalty=WrongBinPenalty;
+    Score.bypassGain=ProductiveBypassBonus; Score.incidentPenalty=BypassIncidentPenalty;
+    Score.efficiencyMax=MaxEfficiencyBonus; Score.energyPar=EnergyPar;
     WorldState.partMassKg=FMath::Max(.001f,PartMassKg);
     WorldState.graspRadius=FMath::Max(0.f,GraspRadius);
     WorldState.graspHeight=FMath::Max(0.f,GraspHeight);
@@ -99,8 +106,37 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     using namespace RoboCell;
     auto& S=WorldState;
     auto& A=S.arm;
+    if (ApplyPuzzle(Cmd)) return;
     const FString ProgramFile=FPaths::ProjectSavedDir()/TEXT("Programs")/(FString(UTF8_TO_TCHAR(S.teach.name.c_str()))+TEXT(".json"));
     switch(Cmd.Action) {
+    case ECellAction::Preset: {
+        if (A.moving || S.fsm.running || S.teach.playing || A.heldPart>=0 ||
+            S.guards.emergency!=StopStage::Ready || S.guards.stop ||
+            std::any_of(S.parts.begin(),S.parts.end(),[](const Part& P){return P.state==PART_FALLING;})) {
+            S.showMessage("Finish the operation and clear the guards before restarting the cell");
+            break;
+        }
+        const bool Enhanced=Cmd.Value>0 || (Cmd.Value==0 && !S.enhancedPreset);
+        const auto* Config=Enhanced?LoadObject<UArmConfigAsset>(nullptr,TEXT("/Game/RoboCell/Data/DA_ArmConfig.DA_ArmConfig")):nullptr;
+        ArmState Configured;
+        if (Enhanced && (!Config || !Config->Apply(Configured))) { S.showMessage("Invalid Enhanced arm configuration"); break; }
+        auto Program=std::move(S.teach);
+        S=App{};
+        ConfigureState();
+        S.teach=std::move(Program);
+        if (Enhanced) {
+            S.arm=Configured;
+            S.arm.boundedMotion=S.arm.autoElbow=S.arm.warnNearLimits=true;
+            S.arm.profile=MotionProfile::Trapezoidal;
+            S.enhancedPreset=S.sweptCollision=S.selfCollision=S.registryEnabled=true;
+            S.guards.twoTier=S.guards.interlocks=S.guards.logging=true;
+            S.energy.enabled=S.feed.enabled=S.physicalDrops=true;
+            resetWorld(S);
+            RefreshObstacles();
+        }
+        S.showMessage(Enhanced?"Enhanced workcell ready":"Classic workcell ready");
+        break;
+    }
     case ECellAction::TeachSelect:
         if (!S.teach.select(Cmd.Value)) S.showMessage(S.teach.playing?"Stop playback to edit the program":"Record a waypoint first");
         break;
@@ -290,5 +326,55 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
         Angles[A.selectedJoint]+=Cmd.Value*(A.selectedJoint==J_GRIPPER ? .05f : 2.f);
         tryApplyAngles(S,Angles);
         break;
+    }
+}
+
+bool URoboCellSimSubsystem::ApplyPuzzle(const FCellCommand& Cmd) {
+    using namespace RoboCell;
+    auto& S=WorldState;
+    auto& P=S.puzzle;
+    if (Cmd.Action==ECellAction::Puzzle) {
+        if (S.arm.moving || S.teach.playing || S.arm.heldPart>=0 || S.fsm.running) {
+            S.showMessage("Stop the arm before changing puzzles");
+            return true;
+        }
+        if (P.level) {
+            S.teach=std::move(P.previous);
+            P={};
+            S.showMessage("Returned to the Lab");
+        } else {
+            const auto& Route=Cmd.Value==2?PuzzleTwoRoute:PuzzleOneRoute;
+            if (Route.IsEmpty()) { S.showMessage("Puzzle has no configured route"); return true; }
+            P.previous=std::move(S.teach);
+            S.teach=TeachState{};
+            P.level=Cmd.Value==2?2:1;
+            for (int Target:Route) P.targets.push_back(float(Target));
+            std::copy_n(S.arm.theta,J_COUNT,P.draft);
+            S.showMessage("Teach the displayed base angles in order");
+        }
+        return true;
+    }
+    if (!P.level) return false;
+    switch (Cmd.Action) {
+    case ECellAction::Step:
+        if (!S.teach.playing) P.draft[J_BASE]=clampf(P.draft[J_BASE]+2*Cmd.Value,-180.f,180.f);
+        return true;
+    case ECellAction::Record:
+        if (!S.teach.playing) S.teach.record(P.draft);
+        return true;
+    case ECellAction::TeachReplace:
+        S.teach.replace(P.draft); return true;
+    case ECellAction::Playback:
+        if (S.teach.playing || S.arm.moving) return true;
+        P.reached=0; P.awaitingArrival=P.complete=P.failed=false;
+        return false;
+    case ECellAction::Clear: case ECellAction::TeachDelete: case ECellAction::TeachSelect:
+        return S.teach.playing;
+    case ECellAction::Emergency: case ECellAction::ReleaseStop: case ECellAction::Acknowledge:
+    case ECellAction::Resume: case ECellAction::OperatorMove:
+        return false;
+    default:
+        S.showMessage("Puzzle control: edit the ghost and play the taught route");
+        return true;
     }
 }

@@ -15,6 +15,7 @@ bool URoboCellReplaySubsystem::StartRecording(URoboCellSimSubsystem& Sim) {
 bool URoboCellReplaySubsystem::StopRecording(URoboCellSimSubsystem& Sim) {
     if (CurrentMode!=EMode::Recording) return false;
     Length=Sim.Steps()-StartStep;
+    FinalScore=Sim.State().shiftScore.total(Sim.State());
     FinalHash=RoboCell::stateHash(Sim.State());
     bComplete=true;
     CurrentMode=EMode::Idle;
@@ -67,7 +68,8 @@ void URoboCellReplaySubsystem::FeedStep(URoboCellSimSubsystem& Sim) {
 void URoboCellReplaySubsystem::AfterStep(URoboCellSimSubsystem& Sim) {
     if (CurrentMode!=EMode::Playing || Sim.Steps()-StartStep<Length) return;
     ReplayHash=RoboCell::stateHash(Sim.State());
-    Result=ReplayHash==FinalHash?EResult::Matched:EResult::Diverged;
+    ReplayScore=Sim.State().shiftScore.total(Sim.State());
+    Result=ReplayHash==FinalHash && ReplayScore==FinalScore?EResult::Matched:EResult::Diverged;
     CurrentMode=EMode::Idle;
     Sim.Notify(Result==EResult::Matched?"Replay matched the recording":"Replay diverged from the recording");
 }

@@ -83,7 +83,22 @@ struct App {
     Settings set;
     Behaviour fsm;
     ForceState force;
+    struct TrainingScore {
+        int correctPoints=100, wrongPenalty=150, bypassGain=50, incidentPenalty=500, efficiencyMax=100;
+        float energyPar=5000;
+        int incidents=0, bypassParts=0;
+        unsigned bypassCredited=0;
+        ROBOCELLCORE_API int total(const App& state) const;
+    } shiftScore;
+    bool enhancedPreset=false;
     TeachState teach;
+    struct {
+        TeachState previous;
+        float draft[J_COUNT]{};
+        std::vector<float> targets;
+        int level=0, reached=0;
+        bool awaitingArrival=false, failed=false, complete=false;
+    } puzzle;
     Telemetry telemetry;
 
     float safetyRadius = 4.1f;      // L1 + L2 + 0.3

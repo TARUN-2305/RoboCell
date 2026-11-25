@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-$Repo=(Resolve-Path "$PSScriptRoot/..").Path
+$Repo=(Resolve-Path "$PSScriptRoot/..").Path.Replace('\','/')
 $EngineRoot=$env:UE_ROOT
 if (!$EngineRoot) { $EngineRoot='C:\Program Files\Epic Games\UE_5.8' }
 $Engine="$EngineRoot/Engine"

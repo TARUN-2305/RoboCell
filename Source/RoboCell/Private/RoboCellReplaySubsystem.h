@@ -35,6 +35,8 @@ public:
     int64 LengthSteps() const { return Length; }
     int64 Elapsed(const URoboCellSimSubsystem& Sim) const { return Sim.Steps()-StartStep; }
     uint64 RecordedHash() const { return FinalHash; }
+    int RecordedScore() const { return FinalScore; }
+    int PlayedScore() const { return ReplayScore; }
     uint64 PlayedHash() const { return ReplayHash; }
 
     // Called by URoboCellSimSubsystem.
@@ -51,5 +53,6 @@ private:
     TArray<FRecordedInput> Inputs;
     int64 StartStep=0, Length=0;
     int32 Cursor=0;
+    int FinalScore=0, ReplayScore=0;
     uint64 FinalHash=0, ReplayHash=0;
 };

@@ -4,7 +4,7 @@
 #include "RoboCell/Frames.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
+enum class ECellAction { Preset, Puzzle, TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;
@@ -33,6 +33,12 @@ public:
     void Notify(const char* Message) { WorldState.showMessage(Message); }
     FString LastTelemetryFile;
 private:
+    UPROPERTY(Config) int CorrectPartPoints=100;
+    UPROPERTY(Config) int WrongBinPenalty=150;
+    UPROPERTY(Config) int ProductiveBypassBonus=50;
+    UPROPERTY(Config) int BypassIncidentPenalty=500;
+    UPROPERTY(Config) int MaxEfficiencyBonus=100;
+    UPROPERTY(Config) float EnergyPar=5000;
     UPROPERTY(Config) float EnergyGain=1;
     UPROPERTY(Config) float GraspRadius=.12f;
     UPROPERTY(Config) float GraspHeight=.25f;
@@ -43,7 +49,11 @@ private:
     UPROPERTY(Config) float BeltSpeed=2.5f;
     UPROPERTY(Config) float ScanSeconds=.18f;
     UPROPERTY(Config) int32 TelemetryCapacity=3600;
+    UPROPERTY(Config) TArray<int32> PuzzleOneRoute;
+    UPROPERTY(Config) TArray<int32> PuzzleTwoRoute;
     RoboCell::App WorldState;
+    void ConfigureState();
+    bool ApplyPuzzle(const FCellCommand& Cmd);
     TArray<FCellCommand> Commands;
     double Remainder = 0;
     int64 StepCount = 0;

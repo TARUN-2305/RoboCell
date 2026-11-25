@@ -51,6 +51,11 @@ void ARoboCellGameMode::StartPlay() {
         L->GetLightComponent()->SetLightColor(I?FLinearColor(.76f,.86f,1):FLinearColor(1,.94f,.85f));
         L->GetLightComponent()->SetCastShadows(!I);
     }
+    if (!FParse::Param(FCommandLine::Get(),TEXT("Classic"))) {
+        auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+        Sim->Queue({ECellAction::Preset,1});
+        Sim->Advance(1);
+    }
     GetWorld()->SpawnActor<ARoboCellArm>();
     Super::StartPlay();
 }
@@ -144,6 +149,11 @@ void ARoboCellPlayerController::BeginPlay() {
             Focus.Z+=28;
             Distance=285;
         }
+        if (FParse::Param(Cmd,TEXT("ProgramPuzzle"))) {
+            Sim->Queue({ECellAction::Puzzle,2});
+            for (int I=0;I<4;++I) Press("Less");
+            Press("Record"); Sim->Advance(1);
+        }
         if (FParse::Param(Cmd,TEXT("TeachGhost"))) {
             // Ghost at a recorded waypoint reaching out (base 50, shoulder 45 deg) while the real arm
             // stands at base -60, shoulder 65 deg.
@@ -209,6 +219,10 @@ void ARoboCellPlayerController::BeginPlay() {
 // playback, telemetry and replay. Returning true consumes the key.
 bool ARoboCellPlayerController::LabShortcut(FName K,bool Shift,bool Ctrl) {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (Ctrl && K=="Ghost") {
+        Sim->Queue({ECellAction::Puzzle,Shift?2:1});
+        return true;
+    }
     if (Shift && !Ctrl) {
         if (K=="Record") Sim->Queue({ECellAction::TeachReplace});
         else if (K=="Clear") Sim->Queue({ECellAction::TeachDelete});
@@ -217,7 +231,8 @@ bool ARoboCellPlayerController::LabShortcut(FName K,bool Shift,bool Ctrl) {
         return true;
     }
     if (Ctrl && !Shift) {
-        if (K=="Previous" || K=="Next") Sim->Queue({ECellAction::TeachSelect,K=="Next"?1:-1});
+        if (K=="Mode") Sim->Queue({ECellAction::Preset});
+        else if (K=="Previous" || K=="Next") Sim->Queue({ECellAction::TeachSelect,K=="Next"?1:-1});
         else if (K=="Less" || K=="More") Sim->Queue({ECellAction::TeachSpeed,K=="More"?1:-1});
         else if (K=="MapIn" || K=="MapOut") Sim->Queue({ECellAction::TeachLoops,K=="MapIn"?1:-1});
         else if (K=="Record") Sim->Queue({ECellAction::Telemetry});
@@ -459,13 +474,10 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         const auto& S=Sim->State();
         if (Warmup==2) {
-            Sim->Queue({ECellAction::PhysicalDrops});
-            Sim->Queue({ECellAction::Conveyor});
-            Sim->Queue({ECellAction::Profile});
             Sim->Queue({ECellAction::Auto});
         }
         if (Warmup>2 && (S.fsm.state==RoboCell::FSM_DONE || Warmup>=5000)) {
-            const bool Success=S.collisionCount==0 && S.physicalLandings==9 && S.wrongBinCount==0 &&
+            const bool Success=S.enhancedPreset && S.arm.autoElbow && S.registryEnabled && S.sweptCollision && S.selfCollision && S.collisionCount==0 && S.physicalLandings==9 && S.wrongBinCount==0 &&
                 S.bins[0].count==3 && S.bins[1].count==3 && S.bins[2].count==3 && Warmup<=4010;
             UE_LOG(LogTemp,Display,TEXT("ROBOCELL_CHAOS_CHECK pass=%d settled=%d bins=%d/%d/%d wrong=%d collisions=%d frames=%d state=%d"),
                 Success,S.physicalLandings,S.bins[0].count,S.bins[1].count,S.bins[2].count,S.wrongBinCount,S.collisionCount,Warmup,S.fsm.state);
@@ -652,7 +664,26 @@ bool ARoboCellPlayerController::CheckTeachProgram() {
     const bool Playback=!S.teach.playing && S.arm.theta[J_BASE]==4 && Moves>=4;
     Sim->Queue({ECellAction::TeachRename,0,{},TEXT("Classic")}); Press("Clear"); Press("Reset"); Sim->Advance(1);
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_TEACH_CHECK edit=%d persist=%d ghost=%d playback=%d"),Edit,Persist,Ghost,Playback);
-    return Edit && Persist && Ghost && Playback;
+    bool Puzzles=true;
+    for (int Level:{1,2}) {
+        Sim->Queue({ECellAction::Puzzle,Level}); Sim->Advance(1);
+        const float Base=S.arm.theta[J_BASE];
+        Press("Auto"); Press("Mode"); Press("More"); Press("Record"); Press("Playback"); Sim->Advance(100);
+        Puzzles=Puzzles && !S.puzzle.complete && !S.fsm.running && S.arm.theta[J_BASE]==Base+2;
+        Press("Clear"); Sim->Advance(1);
+        for (float Target:S.puzzle.targets) {
+            const int Delta=FMath::RoundToInt((Target-S.puzzle.draft[J_BASE])/2);
+            for (int I=0;I<FMath::Abs(Delta);++I) Press(Delta>0?"More":"Less");
+            Press("Record"); Sim->Advance(1);
+        }
+        Puzzles=Puzzles && S.arm.theta[J_BASE]==Base+2;
+        Press("Playback"); Sim->Advance(500);
+        Puzzles=Puzzles && S.puzzle.level==Level && S.puzzle.complete;
+        Sim->Queue({ECellAction::Puzzle}); Sim->Advance(1);
+        Puzzles=Puzzles && !S.puzzle.level && S.teach.waypoints.empty();
+    }
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_PROGRAM_PUZZLES pass=%d"),Puzzles);
+    return Edit && Persist && Ghost && Playback && Puzzles;
 }
 bool ARoboCellPlayerController::CheckTelemetry() {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
@@ -697,7 +728,7 @@ bool ARoboCellPlayerController::CheckReplay() {
         ToggleReplayPlayback();
         Press("Zone");   // live input during playback must be ignored
         Sim->Advance(int(Replay->LengthSteps())+5);
-        if (Replay->LastResult()==URoboCellReplaySubsystem::EResult::Matched && Replay->PlayedHash()==Recorded) ++Matches;
+        if (Replay->LastResult()==URoboCellReplaySubsystem::EResult::Matched && Replay->PlayedHash()==Recorded && Replay->PlayedScore()==Replay->RecordedScore()) ++Matches;
     }
     Pass=Pass && Matches==2 && S.set.safetyEnabled;
     UE_LOG(LogTemp,Display,TEXT("ROBOCELL_REPLAY_CHECK pass=%d matches=%d steps=%lld hash=%016llx"),Pass,Matches,Replay->LengthSteps(),Recorded);
@@ -721,7 +752,7 @@ void ARoboCellHUD::DrawHUD() {
     DrawText(FString::Printf(TEXT("%s    /    %s    /    %s"),Modes[S.arm.mode],Cameras[PC->CameraMode],UTF8_TO_TCHAR(RoboCell::fsmStateName(S.fsm.state))),Ink,36,57);
     float Y=Canvas->ClipY-60;
     DrawRect(FLinearColor(.016f,.031f,.036f,.88f),20,Y,Canvas->ClipX-40,42);
-    DrawText(TEXT("M  Mode     Space  Auto     C  Camera     RMB  Orbit     1-5  Joint     Arrows  Move     G  Gripper     E  Elbow"),Ink,34,Y+12);
+    DrawText(S.puzzle.level?TEXT("C  Camera     RMB  Orbit     Shift+T  Replace waypoint     Shift+U  Delete waypoint"):TEXT("M  Mode     Space  Auto     C  Camera     RMB  Orbit     1-5  Joint     Arrows  Move     G  Gripper     E  Elbow"),Ink,34,Y+12);
     FString Status=S.messageTime>0?FString(UTF8_TO_TCHAR(S.message.c_str())):
         FString::Printf(TEXT("%s   %.2f"),UTF8_TO_TCHAR(RoboCell::JOINT_NAMES[S.arm.selectedJoint]),S.arm.theta[S.arm.selectedJoint]);
     DrawText(Status,Ink,34,Y-28);
@@ -731,6 +762,15 @@ void ARoboCellHUD::DrawHUD() {
     }
     if (PC->LabVisible) {
         DrawLab(S);
+        if (S.puzzle.level) {
+            FString Route;
+            for (float Target:S.puzzle.targets) Route+=FString::Printf(TEXT("  %.0f"),Target);
+            const float Top=132;
+            const float Left=Canvas->ClipX*.5f-245;
+            DrawRect(FLinearColor(.02f,.04f,.05f,.95f),Left,Top,490,55);
+            DrawText(FString::Printf(TEXT("Program %d  |  Base route%s  |  Ghost %.0f"),S.puzzle.level,*Route,S.puzzle.draft[0]),FLinearColor::White,Left+8,Top+4);
+            DrawText(S.puzzle.complete?TEXT("Route complete. Ctrl+Q returns to Lab."):TEXT("Arrows edit ghost   T records   Y runs   U clears   Ctrl+Q exits"),FLinearColor::White,Left+8,Top+26);
+        }
         const TCHAR* Cost[]={TEXT("individual actors"),TEXT("instanced mesh"),TEXT("merged mesh")};
         DrawRect(FLinearColor(.016f,.031f,.036f,.92f),20,401,272,215);
         DrawText(FString::Printf(TEXT("%s  /  %.1f fps"),Cost[PC->StressMode],1.f/FMath::Max(GetWorld()->GetDeltaSeconds(),.0001f)),Ink,32,409);
@@ -748,6 +788,7 @@ void ARoboCellHUD::DrawHUD() {
         DrawText(S.arm.useConfiguredLimits?TEXT("F4  Enhanced joint limits"):TEXT("F4  Classic joint limits"),Ink,32,519);
         DrawText(TEXT("F2  Line    F3  Clip    V  Stereo"),Ink,32,497);
     }
+    if (S.energy.enabled || S.guards.bypass || S.shiftScore.incidents) DrawText(FString::Printf(TEXT("Training score   %d"),S.shiftScore.total(S)),Ink,355,42);
     if (S.energy.enabled) DrawText(FString::Printf(TEXT("Energy proxy   %.2f"),S.energy.total),Ink,355,18);
     if (PC->LabVisible && S.feed.enabled)
         DrawText(FString::Printf(TEXT("Tab  %s    F12  Inject    Backspace  Recover"),
@@ -788,7 +829,7 @@ void ARoboCellHUD::DrawHUD() {
         DrawText(T.waypoints.empty()?FString(TEXT("T  Record waypoint")):
             FString::Printf(TEXT("Point %d/%d%s"),T.selected+1,int(T.waypoints.size()),T.playing?TEXT("  playing"):TEXT("")),Ink,X+12,Top+26);
         DrawText(FString::Printf(TEXT("Loops %d   Speed %.0f%%"),T.loops,T.speed*100),Ink,X+12,Top+46);
-        DrawText(T.preview?TEXT("Q  Ghost shown"):TEXT("Q  Ghost hidden"),Ink,X+12,Top+66);
+        DrawText(S.puzzle.level?TEXT("Ghost editor active"):T.preview?TEXT("Q  Ghost shown"):TEXT("Q  Ghost hidden"),Ink,X+12,Top+66);
         DrawText(S.telemetry.enabled?FString::Printf(TEXT("Telemetry  %d samples"),int(S.telemetry.size())):
             FString(TEXT("Ctrl+T  Telemetry off")),Ink,X+12,Top+86);
         DrawText(ReplayLine,Replay->LastResult()==URoboCellReplaySubsystem::EResult::Diverged?FLinearColor(1,.35f,.25f):Ink,X+12,Top+106);

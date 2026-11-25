@@ -8,6 +8,7 @@ bool RoboCell::SaveProgramSlot(const FString& Slot,const TeachState& Program) {
 }
 
 bool RoboCell::LoadProgramSlot(const FString& Slot,TeachState& Program) {
+    if (!UGameplayStatics::DoesSaveGameExist(Slot,0)) return false;
     auto* Save=Cast<URoboCellProgramSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
     return Save && DecodeProgram(Save->ProgramJson,Program);
 }

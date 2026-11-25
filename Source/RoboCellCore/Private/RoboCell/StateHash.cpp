@@ -42,6 +42,13 @@ uint64_t stateHash(const App& a) {
     d.add(uint32_t(a.teach.waypoints.size()));
     for (const auto& w:a.teach.waypoints) for (float v:w) d.add(v);
     d.add(a.teach.playing); d.add(a.teach.index);
+    d.add(a.shiftScore.incidents); d.add(a.shiftScore.bypassCredited); d.add(a.shiftScore.bypassParts);
+    if (a.puzzle.level) {
+        d.add(a.puzzle.level); d.add(a.puzzle.reached); d.add(a.puzzle.complete);
+        d.add(a.puzzle.failed); d.add(a.puzzle.awaitingArrival);
+        for (float value:a.puzzle.draft) d.add(value);
+        for (float target:a.puzzle.targets) d.add(target);
+    }
     return d.value;
 }
 }

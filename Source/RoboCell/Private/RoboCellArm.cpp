@@ -394,7 +394,7 @@ void ARoboCellArm::BuildGhost() {
 }
 void ARoboCellArm::RefreshGhost(const RoboCell::App& S) {
     if (!GhostPalm) return;
-    const float* Pose=S.teach.preview?S.teach.selectedPose():nullptr;
+    const float* Pose=S.puzzle.level?S.puzzle.draft:S.teach.preview?S.teach.selectedPose():nullptr;
     const bool Show=Pose!=nullptr;
     for (UStaticMeshComponent* C:GhostLinks) C->SetVisibility(Show);
     for (UStaticMeshComponent* C:GhostJoints) C->SetVisibility(Show);

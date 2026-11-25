@@ -66,3 +66,12 @@ Evidence: Tools/ci_local.ps1 exited 0 (log Saved/Logs/ci_local_last.txt). The bu
 `ROBOCELL_REPLAY_CHECK pass=1 matches=2 steps=1460 hash=91d2d241760407b3` (two playbacks of a 1460-step conveyor + two-worker + two-tier + jam recording, with live input ignored). Classic parity is unchanged: `ROBOCELL_MOTION_CHECK classic=2673 trapezoid=2418 scurve=2812`, sorted=9, collisions=0, `ROBOCELL_CHAOS_CHECK settled=9 bins=3/3/3`. The D3D11 capture docs/reviews/GATE-05/Teach_Ghost.png was inspected. The ghost arm is translucent at the recorded waypoint, and the solid arm is at a different pose.
 
 Gate 05 checklist: Classic parity suite green. Every docs/05 item 1–21 and 23–24 has Core and/or world tests. Enhanced 9/9 sort ≤ 1.5× Classic (feed 3164 ≤ 4009, trapezoid 2418, S-curve 2812). Nothing is committed yet, so gate-05 is not tagged.
+
+## Phase 5 follow-up · 2026-11-25
+
+Committed the verified teach, telemetry and physical sorting milestone as 6d1a4e3. The follow-up adds two program puzzle routes with ghost-only drafting, checks a deliberately wrong route, and compares a training score across both replay runs. The gate remains open pending headless and visual verification. Next steps are to check both route outcomes, review the puzzle and grasp images, and verify the combined Enhanced preset against the Classic time limit.
+Both configured program routes passed the headless puzzle check, including rejection of an incorrect program, no physical movement during drafting, and restoration of the Lab program. The training-score run passed 25/25 tests in Saved/Automation/e59a3405-4b5d-4370-9e1d-291f744d1cda/index.json. Two replays matched the recorded score and state hash e89705dab8b47f81.
+
+## Gate 05 passed · 2026-11-25
+
+Tools/ci_local.ps1 exited 0. Saved/Automation/b197df6e-7a1c-4418-9ffe-d31725419baa/index.json records 26 successes, zero warnings, zero failures and zero skipped tests. Classic sorted nine parts in 2673 ticks. Default Enhanced sorted nine into three matching bins in 2972 frames (49.53 s at 60 Hz, 1.11 times Classic), with zero wrong bins and zero collisions. The world checks exercised both program puzzles and compared the training score and hash across two replays. Seven inspected GPU captures are listed in reviews/GATE-05.md. Physical gamepad rumble remains unverified on this machine. Next three steps are the generated factory layout, the environment obstacle and prop-swap checks, and GPU review of all eight factory camera marks.

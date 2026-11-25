@@ -3,7 +3,7 @@ $log="$Repo/Saved/Logs/CellSmoke.log"
 Invoke-Checked $Editor @($Project,'-run=pythonscript',"-script=`"$Repo/Tools/create_cell.py`"",'-unattended','-NullRHI','-nosplash',"-abslog=$log")
 if (!(Select-String -LiteralPath $log -SimpleMatch 'ROBOCELL_TEST_CELL_OPEN' -Quiet)) { throw 'Test cell did not open' }
 $worldLog="$Repo/Saved/Logs/CellWorldCheck.log"
-Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-RoboCellWorldCheck','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$worldLog")
+Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-RoboCellWorldCheck','-Classic','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$worldLog")
 $expected='ROBOCELL_WORLD_CHECK manual=1 ik=1 unreachable=1 grip=1 sorted=9 views=9 bins=3 collisions=0'
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch $expected -Quiet)) { throw "Workcell integration check failed. See $worldLog" }
 if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_SAFETY_CHECK halt=1 resume=1 patrol=1 teach=1' -Quiet)) { throw "Safety and teach check failed. See $worldLog" }

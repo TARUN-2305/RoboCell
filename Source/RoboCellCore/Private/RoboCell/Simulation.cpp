@@ -122,11 +122,22 @@ IKResult commandIK(App& a, const Vec3& target, bool quiet) {
     return IK_OK;
 }
 
+int App::TrainingScore::total(const App& state) const {
+    int sorted=0;
+    for (const auto& part:state.parts) if (part.state==PART_BIN) ++sorted;
+    int efficiency=0;
+    if (state.energy.enabled && sorted==int(state.parts.size()) && sorted>0 && energyPar>0)
+        efficiency=int(efficiencyMax*std::max(0.,1.-state.energy.total/energyPar));
+    return (sorted-state.wrongBinCount)*correctPoints - state.wrongBinCount*wrongPenalty
+        + bypassParts*bypassGain-incidents*incidentPenalty+efficiency;
+}
+
 void resetWorld(App& a) {
     // Parts: 3x3 grid on the +X side of the table, colours mixed (palette indices 0,1,2).
     a.feed.pending=a.feed.active=CellFault::None;
     a.energy.sampled=false; a.energy.total=0; a.energy.perAxis.fill(0);
     a.wrongBinCount=0; a.physicalLandings=0;
+    a.shiftScore.incidents=a.shiftScore.bypassParts=0; a.shiftScore.bypassCredited=0;
     a.parts.clear();
     const int colours[9] = {0, 1, 2, 2, 0, 1, 1, 2, 0};
     int k = 0;
@@ -193,7 +204,9 @@ void updateSimulation(App& a, float dt) {
             distance=std::min(distance,zoneDistance(worker.box()));
             curtain|=aabbVsAABB(worker.box(),a.curtainVolume);
         }
+        const bool priorIncident=a.guards.bypassIncident;
         a.guards.update(distance,a.safetyRadius,a.set.safetyEnabled,curtain);
+        if (!priorIncident && a.guards.bypassIncident) ++a.shiftScore.incidents;
         a.zoneBreached=a.guards.breach;
         halt=a.guards.stop;
     }
@@ -226,7 +239,20 @@ void updateSimulation(App& a, float dt) {
     // ---- teach-mode playback
     if (a.teach.playing && !a.arm.moving && !a.arm.halted) {
         const bool step = a.teach.stepOnly;
-        if (const float* pose = a.teach.nextPose()) armMoveTo(a.arm, pose);
+        auto& puzzle=a.puzzle;
+        if (puzzle.level && puzzle.awaitingArrival) {
+            if (puzzle.reached<int(puzzle.targets.size()) &&
+                std::abs(a.arm.theta[J_BASE]-puzzle.targets[puzzle.reached])<.01f) ++puzzle.reached;
+            else puzzle.failed=true;
+            puzzle.awaitingArrival=false;
+        }
+        if (const float* pose = a.teach.nextPose()) {
+            armMoveTo(a.arm, pose);
+            puzzle.awaitingArrival=puzzle.level!=0;
+        } else if (puzzle.level) {
+            puzzle.complete=!puzzle.failed && puzzle.reached==int(puzzle.targets.size());
+            a.showMessage(puzzle.complete?"Program puzzle complete":"Route missed. Edit the program and retry.",5);
+        }
         else a.showMessage(step ? "Waypoint reached" : "Teach playback finished", 2.0f);
     }
 
@@ -250,6 +276,12 @@ void updateSimulation(App& a, float dt) {
             p.pos.y += p.vy * dt;
             if (p.pos.y <= p.landY) { p.pos.y = p.landY; p.vy = 0; p.state = p.slipped?PART_TABLE:PART_BIN; }
         }
+    }
+    for (size_t i=0;i<a.parts.size() && i<32;++i) {
+        if (a.parts[i].state!=PART_BIN) continue;
+        const unsigned bit=1u<<i;
+        if (!(a.shiftScore.bypassCredited&bit) && a.guards.bypass && !a.guards.bypassIncident) ++a.shiftScore.bypassParts;
+        a.shiftScore.bypassCredited|=bit;
     }
     a.telemetry.sample(a, dt);
 }

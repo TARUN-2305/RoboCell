@@ -15,19 +15,20 @@ $labFlags=[ordered]@{
     Lab_Merged=@('-Stress','-Submission=2')
 }
 $cellCameras=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam')
-$marks=if ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
+$marks=if ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost','Program_Puzzle' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
 if (!$Camera) { $Camera=@($marks) }
 $gate=if ($Motion) { 'GATE-05' } elseif ($Lab) { 'GATE-04' } else { 'GATE-03' }
 foreach ($mark in $Camera) {
     if ($mark -notin $marks) { throw "Unknown $gate screenshot mark $mark" }
     $output="$Repo/docs/reviews/$gate/$mark.png"
     $start=[DateTime]::UtcNow
-    $argsForShot=@($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$mark","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
+    $argsForShot=@($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-Classic','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$mark","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
     if ($mark -eq 'Gripper_Cam') { $argsForShot+=@('-Auto','-Sim=0.75') }
     if ($Lab) { $argsForShot+=@('-Lab')+$labFlags[$mark] }
     if ($Motion) {
         $argsForShot+=@('-Lab','-EnhancedShot')
         if ($mark -eq 'Motion_Profile') { $argsForShot+=@('-Motion','-Auto','-Sim=0.75') }
+        if ($mark -eq 'Program_Puzzle') { $argsForShot+='-ProgramPuzzle' }
         if ($mark -eq 'Grasp_Cone') { $argsForShot+=@('-PhysicalGrasp','-Auto','-Sim=1.2') }
         if ($mark -eq 'Guard_Station') { $argsForShot+='-GuardStation' }
         if ($mark -eq 'Conveyor_Feed') { $argsForShot+=@('-Feed','-Auto','-Sim=0.60') }
