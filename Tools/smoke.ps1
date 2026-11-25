@@ -16,3 +16,7 @@ if (!(Select-String -LiteralPath $worldLog -SimpleMatch 'ROBOCELL_REPLAY_CHECK p
 $dropLog="$Repo/Saved/Logs/CellChaosCheck.log"
 Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-RoboCellDropCheck','-UseFixedTimeStep','-FPS=60','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$dropLog")
 if (!(Select-String -LiteralPath $dropLog -SimpleMatch 'ROBOCELL_CHAOS_CHECK pass=1' -Quiet)) { throw "Physical drop check failed. See $dropLog" }
+
+$factoryLog="$Repo/Saved/Logs/FactoryCheck.log"
+Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_Factory_Persistent','-game','-RoboCellFactoryCheck','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$factoryLog")
+if (!(Select-String -LiteralPath $factoryLog -SimpleMatch 'ROBOCELL_FACTORY_CHECK pass=1' -Quiet)) { throw "Factory environment check failed. See $factoryLog" }

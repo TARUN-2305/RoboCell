@@ -150,6 +150,8 @@ void ARoboCellPart::Build(int PartIndex) {
     M->SetupAttachment(GetRootComponent());
     M->bUseComplexAsSimpleCollision=false;
     M->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    // Parts move and are registered before their mesh exists; they must never shape the navmesh.
+    M->SetCanEverAffectNavigation(false);
     M->RegisterComponent();
     TArray<FVector> Hull;
     for (const auto& V:Gasket(0).Vertices) Hull.AddUnique(V);
@@ -173,6 +175,13 @@ void ARoboCellPart::SetTwoSided(bool Enabled) {
 ARoboCellArm::ARoboCellArm() {
     PrimaryActorTick.bCanEverTick=true;
 }
+// People and vehicles are presentations of Core-simulated agents: they must not carve the navmesh
+// (the operator would otherwise cut a hole where it stands and could never path or walk).
+void ARoboCellArm::UnmarkNavigation(AActor* Figure) {
+    TInlineComponentArray<UPrimitiveComponent*> Pieces;
+    Figure->GetComponents(Pieces);
+    for (UPrimitiveComponent* Piece:Pieces) Piece->SetCanEverAffectNavigation(false);
+}
 ARoboCellFixture* ARoboCellArm::SpawnWorker() {
     auto* Worker=GetWorld()->SpawnActor<ARoboCellFixture>();
     for (int Sign:{-1,1}) {
@@ -185,6 +194,7 @@ ARoboCellFixture* ARoboCellArm::SpawnWorker() {
     Worker->Shape(Sphere,{0,0,145},{25,25,30},FColor(184,136,105));
     Worker->Shape(Sphere,{0,0,156},{30,30,17},Amber);
     Worker->Shape(Cylinder,{0,0,153},{34,32,3},Amber);
+    UnmarkNavigation(Worker);
     return Worker;
 }
 void ARoboCellArm::BeginPlay() {
@@ -196,6 +206,7 @@ void ARoboCellArm::BeginPlay() {
     const float Half=CellPosition({RoboCell::TABLE_HALF,0,0}).Y;
     const float Floor=CellPosition({0,RoboCell::FLOOR_Y,0}).Z;
     auto* FloorMesh=Bench->Shape(Cube,{0,0,Floor-5},{5000,5000,10},FColor(76,93,99));
+    if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) FloorMesh->SetVisibility(false);
     FloorMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     FloorMesh->SetRenderCustomDepth(true); FloorMesh->SetCustomDepthStencilValue(201);
     auto* Table=Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},FColor(139,157,159));
@@ -293,6 +304,7 @@ void ARoboCellArm::Refresh() {
                 Wheel->SetRelativeRotation(FRotator(0,0,90));
             }
         }
+        UnmarkNavigation(Forklift);
     }
     if (Forklift) {
         Forklift->SetActorHiddenInGame(S.traffic.workers==0);
@@ -469,6 +481,7 @@ void ARoboCellArm::SetStress(bool Enabled,int Mode) {
         auto* Mesh=NewObject<UProceduralMeshComponent>(Batch);
         Batch->AddInstanceComponent(Mesh);
         Mesh->SetupAttachment(Batch->GetRootComponent());
+        Mesh->SetCanEverAffectNavigation(false);
         Mesh->RegisterComponent();
         Mesh->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,{},{},{},false);
         Mesh->SetMaterial(0,Paint(Amber));

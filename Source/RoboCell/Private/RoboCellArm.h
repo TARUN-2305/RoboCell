@@ -44,6 +44,7 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     void Refresh();
+    void HideLocalOperator(bool Hidden) { if (Operator) Operator->SetActorHiddenInGame(Hidden); }
     void SetStress(bool Enabled,int Mode);
     bool GhostVisible() const;
 private:
@@ -55,6 +56,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Joints;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Fingers;
     ARoboCellFixture* SpawnWorker();
+    static void UnmarkNavigation(AActor* Figure);
     UPROPERTY() TArray<TObjectPtr<ARoboCellFixture>> Workers;
     UPROPERTY() TObjectPtr<ARoboCellFixture> Forklift;
     UPROPERTY() TObjectPtr<ARoboCellFixture> Belt;

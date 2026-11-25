@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 5 in progress. Last passed gate: gate-04.
+Phase 6 in progress on phase/06-environment. Last passed gate: gate-05. The Gate 06 checks below pass, but nothing is committed or tagged yet.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Commit the Phase 5 work on phase/05-simulation and tag gate-05 (evidence below, 2026-11-25 Teach 2.0 section).
-2. Read docs/06 and start Phase 6 (environment) on a phase/06 branch.
-3. Re-check that DA_ArmConfig and M_Ghost, which are loaded by path, are cooked by package.ps1 (BACKLOG).
+1. Commit the Phase 6 work on phase/06-environment, tag gate-06 and fast-forward main (this needs the user's go-ahead; the evidence is in the Phase 6 sections below).
+2. Start Phase 7 on phase/07-game with pure Core score rules (docs/07 scoring, at least 40 unit tests), then a UScoreRulesAsset and generated shift and lesson data.
+3. Move the Core safety devices (door frame, guard station) into the generated fence line (BACKLOG). This could be done as early Phase 7 groundwork, because Safety Inspector and operator walk need the whole fenced cell.
 ## Phase 1 build attempt
 
 Created the UE descriptor, editor/game targets, three module rules and entry points, a module-load automation test, generated-map script and build/test/smoke/package wrappers. L_TestCell creation, editor automation, packaging and gameplay smoke remain unverified. The current smoke wrapper is the Phase 1 editor-map check.
@@ -75,3 +75,35 @@ Both configured program routes passed the headless puzzle check, including rejec
 ## Gate 05 passed · 2026-11-25
 
 Tools/ci_local.ps1 exited 0. Saved/Automation/b197df6e-7a1c-4418-9ffe-d31725419baa/index.json records 26 successes, zero warnings, zero failures and zero skipped tests. Classic sorted nine parts in 2673 ticks. Default Enhanced sorted nine into three matching bins in 2972 frames (49.53 s at 60 Hz, 1.11 times Classic), with zero wrong bins and zero collisions. The world checks exercised both program puzzles and compared the training score and hash across two replays. Seven inspected GPU captures are listed in reviews/GATE-05.md. Physical gamepad rumble remains unverified on this machine. Next three steps are the generated factory layout, the environment obstacle and prop-swap checks, and GPU review of all eight factory camera marks.
+
+## Phase 6 environment · 2026-11-25
+Codex generated the factory campus: Tools/create_factory.py and factory_layout.py, ARoboCellEnvironment, layout/theme/prop-swap data assets, materials, L_Factory_Persistent with five always-loaded sublevels, and walk mode. This session checked that work and completed the gate.
+- Reviewed all eight docs/06 camera marks with D3D11 at default quality. Five were fixed: the Gripper_Cam timing for conveyor feed, ControlRoom_View glass (a dark see-through pane material), Operator_FirstPerson_ZoneEdge framing, Dock_Exterior framing, and the Night theme. Themes now carry fill-light and practical-light levels. See reviews/GATE-06.md.
+- Headless factory check (Tools/smoke.ps1, Saved/Logs/FactoryCheck.log):
+  `ROBOCELL_FACTORY_CHECK pass=1 environments=4 instances=1198 obstacles=34/34 clearance_cm=123 blocked=1 released=1 swap=1 zones=8/8`.
+  All 34 environment obstacles register in Core collision. The nearest is 123 cm outside the arm's full reach, so the fence is outside the restricted space. A crate left at the tool tip stops a joint step, and removing it frees the arm. Swapping the carton prop for a sphere changes every carton instance. The operator has navmesh paths to zones A, B (loading side), C, D, E, G (via the mezzanine ramp), H and I.
+- Navigation fixes: bForceRebuildOnLoad builds the navmesh when the factory loads (the maps hold no baked data). Worker and forklift figures no longer carve the navmesh, which had cut a hole at the operator's own position and blocked walk mode. The mezzanine ramp is now 150 cm wide.
+- Performance (Tools/perf.ps1, docs/perf_log.md): at 1920x1080 Low (forced resolution, D3D11, Auto running) the first true measurement was 21.3 fps, GPU-bound. ProfileGPU showed 24.5 ms of 4x MSAA debug-overlay compositing and 15.8 ms of TSR. With FXAA as the project default and single-sample overlay compositing at Low, the result is Day 76.1 fps (GPU 13.1 ms, p95 15.9 ms) and Night 69.8 fps. The Core step is 0.005 ms. Target is >= 30 fps.
+- Tools/ci_local.ps1 now runs factory.ps1 before smoke. It exited 0, with 27/27 tests in Saved/Automation/9ea1f6ca-da74-4728-94eb-7545339de3f9/index.json (new: RoboCell.Sim.PropSwap). Classic (2673 ticks, 9/9, 0 collisions), replay (hash e89705dab8b47f81, two matches) and Chaos (3/3/3) are unchanged.
+- Not done: the environment overlap/floating-prop validator, docs/ASSET_SHOPPING_LIST.md (Tier B), and a Rain theme capture. These are in BACKLOG and are not part of the Gate 06 checklist.
+
+Gate 06 checklist: 8 mandated marks rendered and reviewed. Environment obstacles are registered, clear of the reach envelope, and an in-cell obstacle blocks the arm. The docs/10 minimum-tier budget is met on this machine. Final Tools/ci_local.ps1 after the docs exited 0 with 27/27 tests in Saved/Automation/f706d617-094e-4067-880e-4a68a4d4488b/index.json and the same factory, Classic, replay and Chaos results.
+
+## Phase 6 follow-up · 2026-11-25
+Cleared the Phase 6 BACKLOG items that were not on the gate checklist.
+- Environment validator: `Tools/validate/environment.py`, wrapped by `Tools/validate.ps1` and run by ci_local.ps1 right after the build. It checks recipe props for floating props (props not connected to the ground), same-facing coplanar faces, duplicates and unmounted signs. Its planted-fault self-test was confirmed to fail when a check is disabled. The first run found 519 findings. Most came from the check being too strict, fixed with the same-material and buried-face rules. The real ones were fixed in factory_layout.py:
+  - unsupported items: hanging lights, floating stairs, crane, ducts, fans, boards, fire points, a sign panel and the feed chute;
+  - cartons 7.5 cm above their decks, drums and tyres above their floors, a 3 cm roof gap, desk legs above the mezzanine floor;
+  - totes buried in the Cell 03 plinth, and Z-fighting where rack decks meet beams and at the column tops.
+  Now: `ROBOCELL_ENV_VALIDATE pass=1 props=1463 signs=11 findings=0`.
+- Tier B prop swaps: docs/ASSET_SHOPPING_LIST.md, plus `Content/RoboCell/ThirdParty/PropSwaps.json`, which create_factory.py reads (a null value hides a kit batch). Replacement meshes are fitted to the kit shape's bounds and keep their own materials, through UPropSwapTable::Fit and Hidden.
+  - RoboCell.Sim.PropSwap now also checks fitting with a 1 cm cube and an irregular engine mesh.
+  - The factory check swaps cartons for the 1 cm cube, hides the tape, and verifies each fitted carton box to 0.1 cm.
+- Navmesh "Empty bounds" warning: part and merged-part procedural meshes opt out of navigation before registering. FactoryCheck.log no longer has the warning.
+- Rain: a new Rain_Theme_Dock review mark, inspected. Perf Rain: 79.0 fps at 1080p Low (docs/perf_log.md).
+- After the geometry changes, all 9 marks were recaptured and inspected (reviews/GATE-06.md).
+- Tools/ci_local.ps1 exited 0, with 27/27 tests in Saved/Automation/70b4a023-0932-4843-b32b-3a34fcdb3697/index.json and:
+  `ROBOCELL_FACTORY_CHECK pass=1 environments=4 instances=1303 obstacles=34/34 clearance_cm=123 blocked=1 released=1 swap=1 zones=8/8`.
+  Classic (2673 ticks), replay (hash e89705dab8b47f81, 2 matches) and Chaos (3/3/3) are unchanged.
+- An earlier CI run failed on swap=0. That was a bug in the new probe, which compared both carton batches (two materials) with the first one. It was fixed before the passing run.
+- Still open (BACKLOG): moving the safety devices into the fence line, the other docs/09 static validators (the asset ledger check first), and the recommended-tier TSR and render-thread budget.

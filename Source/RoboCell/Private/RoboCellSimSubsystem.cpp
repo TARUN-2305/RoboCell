@@ -1,6 +1,7 @@
 #include "RoboCellSimSubsystem.h"
 #include <algorithm>
 #include "EngineUtils.h"
+#include "NavigationSystem.h"
 #include "Components/CapsuleComponent.h"
 #include "TeachProgram.h"
 #include "ArmConfigAsset.h"
@@ -286,7 +287,14 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
     case ECellAction::MapPan: S.mmCx+=Cmd.Target.x*S.mmHalf*.1f; S.mmCz+=Cmd.Target.z*S.mmHalf*.1f; break;
     case ECellAction::OperatorMove:
         S.op.patrol=false;
-        S.op.pos+=Cmd.Target;
+        if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
+            auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+            const auto Next=CellPosition(S.op.pos+Cmd.Target);
+            FNavLocation OnFloor;
+            if (Nav && Nav->ProjectPointToNavigation(Next,OnFloor,FVector(26,26,40)) &&
+                FVector::DistSquared2D(Next,OnFloor.Location)<64)
+                S.op.pos=CorePosition(OnFloor.Location);
+        } else S.op.pos+=Cmd.Target;
         break;
     case ECellAction::Patrol: S.op.patrol=!S.op.patrol; break;
     case ECellAction::Zone: S.set.safetyEnabled=!S.set.safetyEnabled; break;

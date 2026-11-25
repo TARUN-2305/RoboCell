@@ -6,6 +6,15 @@
 #include "RoboCellSimSubsystem.h"
 #include "RoboCellReplaySubsystem.h"
 #include "TeachProgram.h"
+#include "RoboCellEnvironment.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
+#include "UnrealEngine.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Camera/CameraActor.h"
@@ -16,6 +25,11 @@
 #include "Camera/CameraComponent.h"
 #include "Components/LightComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/PointLight.h"
+#include "Components/PointLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -43,6 +57,18 @@ ARoboCellGameMode::ARoboCellGameMode() {
     DefaultPawnClass=nullptr;
 }
 void ARoboCellGameMode::StartPlay() {
+    UEnvironmentThemeAsset* Theme=nullptr;
+    for (TActorIterator<ARoboCellEnvironment> It(GetWorld());It;++It) {
+        if (!It->Layout) continue;
+        FString Name=TEXT("Day");
+        FParse::Value(FCommandLine::Get(),TEXT("Theme="),Name);
+        if (const auto* Found=It->Layout->Themes.Find(FName(*Name))) Theme=Found->Get();
+    }
+    if (Theme) {
+        auto* Fog=GetWorld()->SpawnActor<AExponentialHeightFog>();
+        Fog->GetComponent()->SetFogDensity(Theme->FogDensity);
+        Fog->GetComponent()->SetFogInscatteringColor(Theme->FogColor);
+    }
     for (int I=0;I<2;++I) {
         auto* L=GetWorld()->SpawnActor<ADirectionalLight>();
         L->GetLightComponent()->SetMobility(EComponentMobility::Movable);
@@ -50,7 +76,20 @@ void ARoboCellGameMode::StartPlay() {
         L->GetLightComponent()->SetIntensity(I?1.4f:4.2f);
         L->GetLightComponent()->SetLightColor(I?FLinearColor(.76f,.86f,1):FLinearColor(1,.94f,.85f));
         L->GetLightComponent()->SetCastShadows(!I);
+        if (Theme && !I) {
+            L->SetActorRotation(FRotator(Theme->SunPitch,-35,0));
+            L->GetLightComponent()->SetIntensity(Theme->SunIntensity);
+            L->GetLightComponent()->SetLightColor(Theme->SunColor);
+            CastChecked<UDirectionalLightComponent>(L->GetLightComponent())->SetAtmosphereSunLight(true);
+        }
+        if (Theme && I) {
+            L->GetLightComponent()->SetIntensity(Theme->FillIntensity);
+            L->GetLightComponent()->SetLightColor(Theme->FillColor);
+        }
     }
+    if (Theme && !FMath::IsNearlyEqual(Theme->PracticalScale,1.f))
+        for (TActorIterator<APointLight> It(GetWorld());It;++It)
+            if (UPointLightComponent* Bulb=It->PointLightComponent) Bulb->SetIntensity(Bulb->Intensity*Theme->PracticalScale);
     if (!FParse::Param(FCommandLine::Get(),TEXT("Classic"))) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->Queue({ECellAction::Preset,1});
@@ -122,6 +161,15 @@ void ARoboCellPlayerController::BeginPlay() {
     FParse::Value(Cmd,TEXT("RoboCellShot="),Shot);
     FString Mark;
     FParse::Value(Cmd,TEXT("Cam="),Mark);
+    for (TActorIterator<ARoboCellEnvironment> It(GetWorld());It;++It) {
+        if (!It->Layout || Mark.IsEmpty() || Mark==TEXT("Gripper_Cam")) continue;
+        if (const auto* View=It->Layout->Cameras.Find(FName(*Mark))) {
+            const FVector Direction=View->Eye-View->Target;
+            Focus=View->Target; Distance=Direction.Size();
+            Pitch=Direction.Rotation().Pitch; Yaw=Direction.Rotation().Yaw;
+            FactoryTopHeight=View->Eye.Z;
+        }
+    }
     if (Mark==TEXT("Cell_Top")) CameraMode=1;
     if (Mark==TEXT("Gripper_Cam")) CameraMode=2;
     LabVisible=FParse::Param(Cmd,TEXT("Lab"));
@@ -268,6 +316,12 @@ void ARoboCellPlayerController::Press(FName K) {
     auto& S=Sim->State();
     const bool Shift=IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift);
     const bool Ctrl=IsInputKeyDown(EKeys::LeftControl)||IsInputKeyDown(EKeys::RightControl);
+    if (!LabVisible && K=="FaultSelect" && GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
+        Walking=!Walking;
+        for (TActorIterator<ARoboCellArm> It(GetWorld());It;++It) It->HideLocalOperator(Walking);
+        return;
+    }
+    if (Walking && (K=="Wire" || K=="Axes" || K=="Stress" || K=="Depth")) return;
     if (LabVisible && (Shift||Ctrl) && LabShortcut(K,Shift,Ctrl)) return;
     if (K=="Lab") LabVisible=!LabVisible;
     else if (LabVisible && K=="Ghost") Sim->Queue({ECellAction::TeachPreview});
@@ -402,14 +456,19 @@ void ARoboCellPlayerController::UpdateView() {
     C->SetFieldOfView(CameraMode==2?85:58);
     FVector Eye;
     FRotator Rotation;
-    if (CameraMode==2) {
+    if (Walking) {
+        C->SetProjectionMode(ECameraProjectionMode::Perspective);
+        C->SetFieldOfView(80);
+        Eye=CellPosition(GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().op.pos)+FVector(0,0,155);
+        Rotation=FRotator(WalkPitch,WalkYaw,0);
+    } else if (CameraMode==2) {
         auto& F=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().pose.frame[4];
         auto Axis=F.column(0),Up=F.column(1);
         Eye=CellPosition(F.translation()-Axis*.55f+Up*.38f);
         Rotation=FRotationMatrix::MakeFromXZ(CellPosition(F.translation()+Axis*1.2f)-Eye,CellPosition(Up)).Rotator();
     } else if (CameraMode==1) {
         C->SetOrthoWidth(Distance*TopWidthFactor);
-        Eye=Focus+FVector(0,0,900); Rotation=FRotator(-90,0,0);
+        Eye=Focus+FVector(0,0,FactoryTopHeight); Rotation=FRotator(-90,0,0);
     } else {
         Eye=Focus+FRotator(Pitch,Yaw,0).Vector()*Distance;
         Rotation=(Focus-Eye).Rotation();
@@ -463,13 +522,30 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
     if (!CellCamera) return;
     UpdateContactFeedback(Dt);
     if (LabVisible && IsInputKeyDown(EKeys::LeftMouseButton)) UpdateSpeedSlider();
-    if (IsInputKeyDown(EKeys::RightMouseButton)) {
+    if (Walking) {
+        float MX,MY; GetInputMouseDelta(MX,MY);
+        if (IsInputKeyDown(EKeys::RightMouseButton)) { WalkYaw+=MX*.4f; WalkPitch=FMath::Clamp(WalkPitch+MY*.3f,-75.f,75.f); }
+        const float Forward=int(IsInputKeyDown(EKeys::W))-int(IsInputKeyDown(EKeys::S));
+        const float Side=int(IsInputKeyDown(EKeys::D))-int(IsInputKeyDown(EKeys::A));
+        const FVector Move=FRotator(0,WalkYaw,0).RotateVector(FVector(Forward,Side,0)).GetSafeNormal();
+        if (!Move.IsNearlyZero()) GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Queue(
+            {ECellAction::OperatorMove,0,CorePosition(Move*WalkSpeed*FMath::Min(Dt,.1f))});
+    } else if (IsInputKeyDown(EKeys::RightMouseButton)) {
         float X,Y; GetInputMouseDelta(X,Y);
         if (CameraMode==0) { Yaw+=X*.4f; Pitch=FMath::Clamp(Pitch-Y*.3f,4.f,87.f); }
         else if (CameraMode==1) Focus+=FVector(Y,-X,0)*Distance*.001;
     }
     UpdateView();
     ++Warmup;
+    if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellFactoryCheck")) && Warmup>=2 && !FactoryChecked) {
+        // Runtime navmesh generation is asynchronous; wait for it (bounded) before path queries.
+        // Runtime generation only starts after the first ticks, so "not building" on frame 2 means "not started".
+        if ((Warmup>=240 && !UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) || Warmup>=3600) {
+            FactoryChecked=true;
+            FPlatformMisc::RequestExitWithStatus(false,CheckFactory()?0:1);
+        }
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellPerf"))) UpdatePerf(Dt);
     if (FParse::Param(FCommandLine::Get(),TEXT("RoboCellDropCheck"))) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         const auto& S=Sim->State();
@@ -491,7 +567,7 @@ void ARoboCellPlayerController::Capture() {
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
 #endif
-    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("EnhancedShot")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
+    FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/(FParse::Param(FCommandLine::Get(),TEXT("FactoryShot")) ? TEXT("docs/reviews/GATE-06") : FParse::Param(FCommandLine::Get(),TEXT("EnhancedShot")) ? TEXT("docs/reviews/GATE-05") : LabVisible ? TEXT("docs/reviews/GATE-04") : TEXT("docs/reviews/GATE-03")));
     IFileManager::Get().MakeDirectory(*Dir,true);
     FString File=Dir/(FPaths::GetBaseFilename(Shot)+TEXT(".png"));
     ShotRequested=true;
@@ -626,6 +702,154 @@ void ARoboCellPlayerController::CheckWorld() {
     const bool Replayed=CheckReplay();
     FPlatformMisc::RequestExitWithStatus(false,(Success && Halt && Resume && Patrol && Teach && LimitSwitch && Motion && Conveyor && FaultRecovery &&
         TeachProgram && TelemetryExport && Replayed)?0:1);
+}
+// Phase 6 factory check (L_Factory_Persistent, NullRHI). Environment obstacles are registered into
+// Core collision and stay outside the arm's reach envelope (fence beyond the restricted space); an
+// object left inside the cell blocks the arm; a prop swap replaces one prop id end to end; the
+// operator can path on the navmesh to every interior zone (docs/06 A-I, F is overhead-only).
+bool ARoboCellPlayerController::CheckFactory() {
+    using namespace RoboCell;
+    UWorld* World=GetWorld();
+    auto* Sim=World->GetSubsystem<URoboCellSimSubsystem>();
+    const auto& S=Sim->State();
+    int Environments=0, Instances=0;
+    TArray<FBox> Expected;
+    const UEnvironmentLayoutAsset* Campus=nullptr;
+    for (TActorIterator<ARoboCellEnvironment> It(World);It;++It) {
+        if (!It->Layout) continue;
+        ++Environments; Instances+=It->InstanceCount;
+        if (!It->Layout->Obstacles.IsEmpty()) Campus=It->Layout;
+        for (const FBox& Box:It->Layout->Obstacles) Expected.Add(Box.TransformBy(It->GetActorTransform()));
+    }
+    LabVisible=true;
+    if (!S.registryEnabled) Press("Registry");
+    Sim->Advance(1);
+    int Registered=0;
+    double Clearance=TNumericLimits<double>::Max();
+    const Vec3 Shoulder=S.pose.shoulder;
+    const float Reach=S.arm.L1+S.arm.L2+S.arm.L3;
+    for (const FBox& Box:Expected) {
+        const Vec3 Centre=CorePosition(Box.GetCenter());
+        for (const auto& R:S.registeredBoxes) {
+            if ((R.c-Centre).length()>.02f) continue;
+            ++Registered;
+            const float Dx=FMath::Max(std::abs(Shoulder.x-R.c.x)-R.h.x,0.f);
+            const float Dy=FMath::Max(std::abs(Shoulder.y-R.c.y)-R.h.y,0.f);
+            const float Dz=FMath::Max(std::abs(Shoulder.z-R.c.z)-R.h.z,0.f);
+            Clearance=FMath::Min(Clearance,double(FMath::Sqrt(Dx*Dx+Dy*Dy+Dz*Dz)-Reach));
+            break;
+        }
+    }
+    const double ClearanceCm=Clearance*Frames{}.LegacyUnitToCm;
+    // A crate left at the tool tip must stop a joint step; removing it frees the arm.
+    Press("J1"); Sim->Advance(1);
+    auto* Crate=World->SpawnActor<ARoboCellFixture>();
+    Crate->Tags.Add(TEXT("RoboCell.Obstacle"));
+    Crate->Shape(TEXT("Cube"),CellPosition(S.pose.tip),{30,30,30},FColor(173,132,86));
+    const float Before=S.arm.theta[J_BASE];
+    Press("More"); Sim->Advance(1);
+    const bool Blocked=S.arm.theta[J_BASE]==Before && S.arm.linkHit[2];
+    Crate->Destroy(); Sim->Advance(1);
+    Press("More"); Sim->Advance(1);
+    const bool Released=S.arm.theta[J_BASE]!=Before;
+    // Swap one prop id through a fresh environment actor: cartons become a 1 cm engine cube that must be
+    // fitted back to the carton size with its own material, and the tape strips are hidden.
+    bool Swapped=false;
+    if (Campus) {
+        auto* Layout=NewObject<UEnvironmentLayoutAsset>(this);
+        auto* Swaps=NewObject<UPropSwapTable>(Layout);
+        UStaticMesh* Art=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/EngineMeshes/s_cube_1cm.s_cube_1cm"));
+        Swaps->Meshes.Add(TEXT("carton"),Art);
+        Swaps->Hidden.Add(TEXT("packing_tape"));
+        Layout->Swaps=Swaps;
+        TArray<const FFactoryBatch*> Cartons;  // one batch per carton material
+        int CartonCount=0;
+        for (TActorIterator<ARoboCellEnvironment> It(World);It;++It)
+            if (It->Layout) for (const auto& Batch:It->Layout->Batches)
+                if (Batch.PropId==TEXT("carton") || Batch.PropId==TEXT("packing_tape")) {
+                    Layout->Batches.Add(Batch);
+                    if (Batch.PropId==TEXT("carton")) { Cartons.Add(&Batch); CartonCount+=Batch.Instances.Num(); }
+                }
+        auto* Probe=World->SpawnActorDeferred<ARoboCellEnvironment>(ARoboCellEnvironment::StaticClass(),FTransform::Identity);
+        Probe->Layout=Layout;
+        Probe->FinishSpawning(FTransform::Identity);
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Groups;
+        Probe->GetComponents(Groups);
+        Swapped=Art && !Cartons.IsEmpty() && Groups.Num()==Cartons.Num() && Probe->InstanceCount==CartonCount;
+        for (int I=0;Swapped && I<Groups.Num();++I) {
+            FTransform First;
+            Swapped=Groups[I]->GetStaticMesh()==Art && Groups[I]->GetInstanceTransform(0,First,true);
+            const FBox Got=Swapped ? Art->GetBoundingBox().TransformBy(First) : FBox(ForceInit);
+            // Component order is not guaranteed, so match each group to the carton batch it fits.
+            bool Fitted=false;
+            for (const FFactoryBatch* Carton:Cartons) {
+                const FBox Want=Carton->Mesh->GetBoundingBox().TransformBy(Carton->Instances[0]);
+                Fitted|=Groups[I]->GetMaterial(0)!=Carton->Material && Want.Min.Equals(Got.Min,.1) && Want.Max.Equals(Got.Max,.1);
+            }
+            if (Swapped && !Fitted) UE_LOG(LogTemp,Warning,TEXT("Swap fit: no carton batch matches %s"),*Got.ToString());
+            Swapped=Swapped && Fitted;
+        }
+        Probe->Destroy();
+    }
+    // Operator reachability on the navmesh. B is the loading side of the feed, outside the north fence:
+    // inside the fence the strip east of the guard station is cut off (BACKLOG: align safety devices).
+    struct FZone { const TCHAR* Name; FVector Point; };
+    const FZone Zones[]={{TEXT("A_cell"),{-300,-290,-125}},{TEXT("B_feed_loading"),{0,420,-125}},{TEXT("C_hall"),{0,-900,-125}},
+        {TEXT("D_neighbours"),{-900,-150,-125}},{TEXT("E_storage"),{-1325,-940,-125}},{TEXT("G_control_room"),{-1000,1020,166}},
+        {TEXT("H_dock"),{1800,0,-125}},{TEXT("I_training"),{1090,1060,-125}}};
+    const FVector Start=CellPosition(S.op.pos);
+    auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+    FNavLocation StartOnMesh;
+    const bool StartProjected=Nav && Nav->ProjectPointToNavigation(Start,StartOnMesh,FVector(50,50,120));
+    const auto* Mesh=Nav?Cast<ARecastNavMesh>(Nav->GetDefaultNavDataInstance()):nullptr;
+    UE_LOG(LogTemp,Display,TEXT("Factory navigation: tiles=%d start_projected=%d building=%d frames=%d"),
+        Mesh?Mesh->GetNumActiveTiles():-1,StartProjected,UNavigationSystemV1::IsNavigationBeingBuilt(World),Warmup);
+    int Reachable=0;
+    FString Missing;
+    for (const auto& Zone:Zones) {
+        UNavigationPath* Path=UNavigationSystemV1::FindPathToLocationSynchronously(World,Start,Zone.Point);
+        if (Path && Path->IsValid() && !Path->IsPartial()) ++Reachable;
+        else Missing+=FString(Zone.Name)+TEXT(" ");
+    }
+    const int ZoneCount=UE_ARRAY_COUNT(Zones);
+    const bool Pass=Environments>=4 && Instances>1000 && Expected.Num()>0 && Registered==Expected.Num() && Clearance>0 &&
+        Blocked && Released && Swapped && Reachable==ZoneCount;
+    if (!Missing.IsEmpty()) UE_LOG(LogTemp,Warning,TEXT("Unreachable factory zones: %s"),*Missing);
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_FACTORY_CHECK pass=%d environments=%d instances=%d obstacles=%d/%d clearance_cm=%.0f blocked=%d released=%d swap=%d zones=%d/%d"),
+        Pass,Environments,Instances,Registered,Expected.Num(),ClearanceCm,Blocked,Released,Swapped,Reachable,ZoneCount);
+    return Pass;
+}
+// GPU frame timing for docs/10 (-RoboCellPerf, real RHI). Starts Auto, skips warm-up, samples 900 frames.
+void ARoboCellPlayerController::UpdatePerf(float Dt) {
+    constexpr int Settle=300, Samples=900;
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    if (Warmup==Settle/2) Sim->Queue({ECellAction::Auto});
+    if (Warmup==Settle && FParse::Param(FCommandLine::Get(),TEXT("PerfProfile"))) GEngine->Exec(GetWorld(),TEXT("ProfileGPU"));
+    if (Warmup<=Settle || PerfFrameMs.Num()>=Samples) return;
+    PerfFrameMs.Add(Dt*1000);
+    PerfGameMs.Add(FPlatformTime::ToMilliseconds(GGameThreadTime));
+    PerfRenderMs.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+    PerfGpuMs.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+    if (PerfFrameMs.Num()<Samples) return;
+    auto Mean=[](const TArray<float>& V) { double Sum=0; for (float X:V) Sum+=X; return V.IsEmpty()?0.:Sum/V.Num(); };
+    TArray<float> Sorted=PerfFrameMs;
+    Sorted.Sort();
+    const double P95=Sorted[FMath::Min(Sorted.Num()-1,int(Sorted.Num()*.95))];
+    // Core step cost: 600 fixed steps of a copy of the live state (arm, collision, safety, feed, score).
+    RoboCell::App Copy=Sim->State();
+    const double T0=FPlatformTime::Seconds();
+    for (int I=0;I<600;++I) RoboCell::updateSimulation(Copy,1.f/60);
+    const double CoreMs=(FPlatformTime::Seconds()-T0)*1000/600;
+    const double FrameMs=Mean(PerfFrameMs);
+    const int32 ResX=GSystemResolution.ResX, ResY=GSystemResolution.ResY;
+    const bool Pass=1000/FrameMs>=30 && CoreMs<1;
+    auto Var=[](const TCHAR* Name) { auto* V=IConsoleManager::Get().FindConsoleVariable(Name); return V?V->GetString():FString(TEXT("?")); };
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_PERF_SETTINGS sg.ResolutionQuality=%s r.ScreenPercentage=%s sg.ShadowQuality=%s r.Shadow.Virtual.Enable=%s r.DynamicGlobalIlluminationMethod=%s r.AntiAliasingMethod=%s"),
+        *Var(TEXT("sg.ResolutionQuality")),*Var(TEXT("r.ScreenPercentage")),*Var(TEXT("sg.ShadowQuality")),*Var(TEXT("r.Shadow.Virtual.Enable")),
+        *Var(TEXT("r.DynamicGlobalIlluminationMethod")),*Var(TEXT("r.AntiAliasingMethod")));
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_PERF pass=%d res=%dx%d fps=%.1f frame_ms=%.2f p95_ms=%.2f game_ms=%.2f render_ms=%.2f gpu_ms=%.2f core_step_ms=%.4f frames=%d"),
+        Pass,ResX,ResY,1000/FrameMs,FrameMs,P95,Mean(PerfGameMs),Mean(PerfRenderMs),Mean(PerfGpuMs),CoreMs,PerfFrameMs.Num());
+    FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
 }
 // Teach 2.0 in the running world: edit, rename, persist (JSON + SaveGame), loop playback, ghost.
 bool ARoboCellPlayerController::CheckTeachProgram() {
@@ -788,7 +1012,7 @@ void ARoboCellHUD::DrawHUD() {
         DrawText(S.arm.useConfiguredLimits?TEXT("F4  Enhanced joint limits"):TEXT("F4  Classic joint limits"),Ink,32,519);
         DrawText(TEXT("F2  Line    F3  Clip    V  Stereo"),Ink,32,497);
     }
-    if (S.energy.enabled || S.guards.bypass || S.shiftScore.incidents) DrawText(FString::Printf(TEXT("Training score   %d"),S.shiftScore.total(S)),Ink,355,42);
+    if (S.energy.enabled || S.guards.bypass || S.shiftScore.incidents) DrawText(FString::Printf(TEXT("Training score   %d"),S.shiftScore.total(S)),Ink,610,18);
     if (S.energy.enabled) DrawText(FString::Printf(TEXT("Energy proxy   %.2f"),S.energy.total),Ink,355,18);
     if (PC->LabVisible && S.feed.enabled)
         DrawText(FString::Printf(TEXT("Tab  %s    F12  Inject    Backspace  Recover"),

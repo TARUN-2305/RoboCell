@@ -1,4 +1,4 @@
-param([string[]]$Camera,[switch]$Lab,[switch]$Motion)
+param([string[]]$Camera,[switch]$Lab,[switch]$Motion,[switch]$Factory)
 . "$PSScriptRoot/engine.ps1"
 $labFlags=[ordered]@{
     Lab_Safety=@('-Auto','-Sim=0.75','-OperatorIn')
@@ -15,15 +15,24 @@ $labFlags=[ordered]@{
     Lab_Merged=@('-Stress','-Submission=2')
 }
 $cellCameras=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam')
-$marks=if ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost','Program_Puzzle' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
+$factoryMarks=@('Cell_Orbit_Default','Cell_Top','Gripper_Cam','Hall_Wide','ControlRoom_View','Dock_Exterior','Operator_FirstPerson_ZoneEdge','Night_Theme_Cell','Rain_Theme_Dock')
+$marks=if ($Factory) { $factoryMarks } elseif ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost','Program_Puzzle' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
 if (!$Camera) { $Camera=@($marks) }
-$gate=if ($Motion) { 'GATE-05' } elseif ($Lab) { 'GATE-04' } else { 'GATE-03' }
+$gate=if ($Factory) { 'GATE-06' } elseif ($Motion) { 'GATE-05' } elseif ($Lab) { 'GATE-04' } else { 'GATE-03' }
 foreach ($mark in $Camera) {
     if ($mark -notin $marks) { throw "Unknown $gate screenshot mark $mark" }
     $output="$Repo/docs/reviews/$gate/$mark.png"
     $start=[DateTime]::UtcNow
-    $argsForShot=@($Project,'/Game/RoboCell/Maps/L_TestCell','-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-Classic','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$mark","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
-    if ($mark -eq 'Gripper_Cam') { $argsForShot+=@('-Auto','-Sim=0.75') }
+    $map=if ($Factory) { '/Game/RoboCell/Maps/L_Factory_Persistent' } else { '/Game/RoboCell/Maps/L_TestCell' }
+    $argsForShot=@($Project,$map,'-game','-unattended','-nosplash','-nosound','-windowed','-RenderOffscreen','-d3d11','-ResX=1280','-ResY=720',"-RoboCellShot=$mark","-Cam=$(if ($mark -eq 'Rain_Theme_Dock') { 'Dock_Exterior' } else { $mark })","-abslog=$Repo/Saved/Logs/Shot-$mark.log")
+    if ($Factory) {
+        $argsForShot+='-FactoryShot'
+        if ($mark -eq 'Night_Theme_Cell') { $argsForShot+='-Theme=Night' }
+        # Extra review mark: the dock camera under the Rain theme (streak movers only spawn for Rain).
+        if ($mark -eq 'Rain_Theme_Dock') { $argsForShot+='-Theme=Rain' }
+    } else { $argsForShot+='-Classic' }
+    # The Enhanced factory feeds parts by conveyor, so the first pick happens later than on the Classic tray.
+    if ($mark -eq 'Gripper_Cam') { $argsForShot+=@('-Auto',$(if ($Factory) { '-Sim=2.6' } else { '-Sim=0.75' })) }
     if ($Lab) { $argsForShot+=@('-Lab')+$labFlags[$mark] }
     if ($Motion) {
         $argsForShot+=@('-Lab','-EnhancedShot')

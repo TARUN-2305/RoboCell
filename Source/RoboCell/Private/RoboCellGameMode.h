@@ -45,6 +45,11 @@ private:
     bool CheckTeachProgram();
     bool CheckTelemetry();
     bool CheckReplay();
+    // Factory (Phase 6): headless environment check and on-GPU frame timing.
+    bool CheckFactory();
+    void UpdatePerf(float Dt);
+    bool FactoryChecked=false;
+    TArray<float> PerfFrameMs, PerfGameMs, PerfRenderMs, PerfGpuMs;
     bool UpdateSpeedSlider();
     void UpdateContactFeedback(float Dt);
     UPROPERTY(Config) float ContactThresholdN=1.f;
@@ -65,6 +70,10 @@ private:
     UPROPERTY(Config) float Pitch=28;
     UPROPERTY(Config) float Distance=820;
     UPROPERTY(Config) float TopWidthFactor=.8f;
+    bool Walking=false;
+    float WalkYaw=35, WalkPitch=0;
+    UPROPERTY(Config) float WalkSpeed=175;
+    float FactoryTopHeight=900;
     int Warmup=0;
     bool ShotRequested=false;
 };

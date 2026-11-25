@@ -35,3 +35,8 @@ With the Lab open, Teach 2.0 edits the program. **Ctrl+Up/Down** selects a waypo
 **Ctrl+T** records telemetry (joint angles, contact force, FSM state and events, the latest 60 seconds by default), and **Ctrl+E** exports it to `Saved/Telemetry/*.csv`. **Ctrl+R** starts and stops recording a replay. **Ctrl+Space** plays it back from the recorded starting state, ignores live input, and reports whether the result matched the recording exactly.
 Program puzzles open in the Lab with Ctrl+Q (two stations) or Ctrl+Shift+Q (three stations). Left/right turns the ghost base by two degrees. Press T at each requested angle, then Y to run the taught route. Ctrl+Q returns to the previous Lab program.
 Normal play starts with the Enhanced workcell. In the Lab, Ctrl+M restarts an idle cell with the other preset and keeps the current teach program. Add -Classic to the launch command to start directly in Classic.
+
+## Explore the factory
+
+`./Tools/factory.ps1` regenerates the factory campus (hall, fenced cell, neighbouring cells, storage, crane, mezzanine control room, loading dock and yard). To play it, run Unreal with the map `/Game/RoboCell/Maps/L_Factory_Persistent` and optionally `-Theme=Night` or `-Theme=Rain`. In the factory, **Tab** toggles first-person walking. Use **W/A/S/D** to move on the walkable floor and drag with the right mouse button to look. `./Tools/shots.ps1 -Factory` renders the eight review camera marks and `./Tools/perf.ps1` measures frame time at 1080p Low.
+
