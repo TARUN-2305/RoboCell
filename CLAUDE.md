@@ -26,15 +26,21 @@ It is a training simulator, not a validated safety tool. That disclaimer must st
   greps `Saved/Logs/CellWorldCheck.log` / `CellChaosCheck.log` for exact `ROBOCELL_*_CHECK …` lines.
 - `./Tools/factory.ps1`: regenerates the Phase 6 factory (`Tools/create_factory.py` + `factory_layout.py` → layout/theme
   data assets, materials, `L_Factory_Persistent` + `SL_*` sublevels). `ci_local.ps1` runs it before smoke; smoke then runs
-  `-RoboCellFactoryCheck` on the factory map (`Saved/Logs/FactoryCheck.log`).
+  `-RoboCellFactoryCheck` on the factory map (`Saved/Logs/FactoryCheck.log`), then `-OrderNo1 -RoboCellWorkshopCheck` and
+  `-RoboCellKeeperCheck` (the walking keeper against walls, door, fence, gate, bench, desk, cot, the packing line and the post terminal; `KeeperCheck.log`).
+- `./Tools/characters.ps1`: copies the UE5 mannequin (keeper body and animation) from the engine templates into
+  `Content/Characters/Mannequins`. `ci_local.ps1` runs it after the build; the keeper logs an error without it.
 - `./Tools/perf.ps1 [-Theme Day|Night|Rain]`: 1920×1080 Low frame timing on the factory (`-RoboCellPerf`, `-ForceRes`),
   appends to `docs/perf_log.md`. It restores `Saved/Config/WindowsEditor/GameUserSettings.ini`, because `scalability 0` persists.
 - `./Tools/play.ps1 [-Game]`: playable windowed game. With no flag it opens `L_TestCell`; `-Game` opens the *Order No. 1* grab prototype
   (factory map, `-OrderNo1 -Theme=Night`). Controls are in README.md.
 - `./Tools/shots.ps1 [-Lab|-Motion|-Factory|-Game] [-Camera <mark>]`: real-RHI D3D11 review screenshots into `docs/reviews/GATE-0N/`
   (`-Game` → GATE-07 marks; `-Pilot=<steps>` or `-PilotTo=<night>:<Morning|Shift|Evening>` runs the scripted player to a
-  moment, `-GhostAt=`/`-RitualAt=`/`-EveningAt=<s>` pin the ghost, the morning ritual and the evening, `-ShowCards` keeps story
-  cards on screen, `-NoHud` hides the HUD).
+  moment, `-GhostAt=`/`-RitualAt=` pin the ghost and the morning ritual, `-ClockTo=<hour>` runs the night on to that time
+  with no inputs, `-ReadMail=<n>` opens the post on letter n, `-LinesRun` wakes and runs every arm line, `-ShowCards` keeps story
+  cards on screen, `-NoHud` hides the HUD, `-Walk=x,y,yaw[,pitch[,boom]]` stands the keeper on foot there instead of at the
+  desk, `-Top` uses the overhead view, `-SkyAt=<hour>` pins the hour the sky, hall clock and HUD show; `-Extra` passes more flags, e.g. the lighting knobs `-LampCd=`, `-HallGlow=`,
+  `-FillScale=`).
 - `./Tools/package.ps1`: Shipping BuildCookRun into `Dist/`.
 - `Tools/legacy_export/export.ps1`: builds the legacy code with MSYS2 g++/freeGLUT and regenerates
   `Content/RoboCell/Tests/golden/classic.json` (the parity fixture). It needs a clean pinned `legacy/`.
@@ -86,8 +92,10 @@ and never convert ad hoc.
 **The game (*Order No. 1*, docs/12):** `RoboCellCore/Public/RoboCell/game/` holds the toy and tool catalogue with the
 grip-quality model (`Toys.h`), claw mode, hopper, orders, coins and upgrades (`Workshop.h`, state in `App::claw` and
 `App::workshop`, stepped from `updateSimulation`, hashed for replays), the day cycle and story beats (`Day.h`: morning
-ritual → shift → evening receipt; beats fire on DayStart/FirstCoin/OrderPacked/DayEnd), and a scripted player
-(`Pilot.h`). The pilot drives Core tests, the `-RoboCellWorkshopCheck` smoke run (night 1 to its receipt, then night 2)
+ritual → shift → evening receipt; beats fire on DayStart/FirstCoin/OrderPacked/DayEnd), the contact model (`Contact.h`:
+box and disc footprints for toys, the box, the table and the claw; the claw slides or rests, released toys slide off
+or stack), and a scripted player (`Pilot.h`). A 24-hour clock (`ClockPlan` in the game data, `DayCycle::minutes`) runs the night: wake 18:30, the shift
+20:00–04:00 by itself, sleep (NextPhase in the evening) to the next wake; `ARoboCellSky` lights the sky from it. The lorry (`ClockPlan::lorry`) brings the night's orders and M.'s notes as letters (`Workshop::post`, read with `ECellAction::ReadMail`), and takes the boxes waiting at the dock (`dockBoxes`); `ARoboCellDock` drives it, the gate, the dock door, the belts and the post terminal from Core. The hall's arm lines (`ARoboCellLines`) wake when a story beat's world change names them (`line_east`, `line_west`, `line_south`) and run through the shift; the countryside past the fence is `out_*` props. The pilot drives Core tests, the `-RoboCellWorkshopCheck` smoke run (night 1 to its receipt, then night 2)
 and review shots through the same commands a player sends (`ECellAction::Workshop/Claw/ClawGrip/Tool/Buy/NextPhase`).
 While claw mode is on, `Apply` refuses Classic motion actions. Toys are `Part`s with `kind >= 0` (−1 is the
 Sierpinski part, which stays in the Lab/Classic).

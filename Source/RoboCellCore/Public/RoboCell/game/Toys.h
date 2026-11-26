@@ -24,6 +24,7 @@ struct ToySpec {
     float yawTolerance;     // yaw error at which the grip is lost
     int coins;
     int fromDay = 1;        // the first day this toy can be ordered (docs/12 §9)
+    float halfLength = 0;   // half size across the grasp axis (collision footprint, game/Contact.h); 0 = halfWidth
 };
 struct ToolSpec {
     std::string id;

@@ -50,3 +50,38 @@ NavigationData.h exposes `bForceRebuildOnLoad` as a config property. Setting it 
 - `/Engine/EngineMeshes/s_cube_1cm` is a 1 cm cube and `SM_MatPreviewMesh_01` has irregular bounds. Both are useful for testing bounds fitting (UPropSwapTable::Fit) without third-party content.
 - `UStaticMesh::GetBoundingBox()` is in mesh-local space. `FBox::TransformBy(FTransform)` gives the instance's world AABB for comparisons.
 - Engine Python is at `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` (3.11). Tools/validate.ps1 uses it so the validators need no system Python.
+
+## Phase 7 lighting (UE 5.8.4, 2026-11-25)
+- `SpawnActor` composes the spawn transform with the CDO root component's relative transform (`AActor::PostSpawnInitialize`). `ASpotLight`'s root already has a -90 pitch, so spawning it with `FRotator(-90,0,0)` aimed it straight up. Spawn lights unrotated, then aim them.
+- A light component must be `Movable` before it can be moved or turned at runtime. `ASpotLight` constructs its component `Stationary`; `SetActorRotation` on it is silently refused, so call `SetMobility(Movable)` first. (`USceneComponent::SetMobility` reregisters the component.)
+- Two movable directional lights with equal `ForwardShadingPriority` print an on-screen warning in non-shipping builds ("Multiple directional lights are competing..."). `UDirectionalLightComponent::SetForwardShadingPriority` settles it at runtime.
+- `UTextRenderComponent::SetTextRenderColor` takes an `FColor`, but the default text material uses it as linear. Dark ink like `FColor(40,40,46)` reads as mid grey once lit; pass `FLinearColor(sRGB).ToFColor(false)`.
+- With `r.DefaultFeature.AutoExposure=False` the exposure is fixed: about 4 lux on a surface reads as its albedo colour (the Day theme's sun). A practical light at 91 cd 2 m above the bench gave about 23 lux, which burnt the colours out.
+
+## Play-test 5: the keeper (UE 5.8.4, 2026-11-26)
+- `FParse::Value(Cmd,Key,FString&)` stops at the first comma unless `bShouldStopOnSeparator=false` is passed. `-Walk=-760,-820,38` parsed as `-760` until that flag was set.
+- An orthographic camera with automatic near/far planes (`SetAutoCalculateOrthoPlanes(true)`, the default) fits the planes to the whole scene, so anything above the subject (the crane bridge) draws over it. `SetAutoCalculateOrthoPlanes(false)` with explicit `SetOrthoNearClipPlane`/`SetOrthoFarClipPlane` and the eye below the obstruction fixes it.
+- The arm's collision registry (`RoboCellSimSubsystem`) takes every colliding primitive on actors tagged `RoboCell.Obstacle` as a box from its component bounds, so collision for the walking keeper cannot live on the environment actors: the instanced props' bounds span the whole hall. The keeper's solids are hidden `BlockAll` instanced copies on a separate untagged actor, with `SetCanEverAffectNavigation(false)` so the navmesh and the factory check are unchanged.
+- The template's `ABP_Unarmed` (UE 5.8 Third Person template) only casts its owner to `ACharacter` and reads the movement component's velocity and `IsFalling`, so it drives any C++ `ACharacter`. The `CR_Mannequin_FootIK` control rig needs the ControlRig plugin, which is enabled by default. `MM_WallJump` references an asset outside the Mannequins folder and fails to load, so Tools/characters.ps1 leaves it out.
+- `UInputComponent`-free mouse look: `APlayerController::GetInputMouseDelta` returns about 0.07 per pixel of travel, so 3 degrees per unit feels right.
+- Crisp HUD text: `FCanvasTextItem` with an `FSlateFontInfo` built from `/Engine/EngineFonts/Roboto.Roboto` at the pixel size it is drawn (instead of scaling `GEngine->GetSmallFont()`), measured with `FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure`. Needs the Slate and SlateCore modules.
+- World-space UI without a widget asset: `UWidgetComponent::SetSlateWidget` takes any Slate widget built in C++ (`SBorder`, `SVerticalBox`, `STextBlock` with `FCoreStyle::GetDefaultFontStyle`). With `EWidgetSpace::World`, `SetDrawSize` in pixels and a world scale of centimetres per pixel, it is a crisp screen in the world (the controls desk). Needs the UMG module. It also runs under `-NullRHI` (the keeper smoke check).
+- `UCharacterMovementComponent` consumes `AddMovementInput` in its own tick, after the possessing controller's `PlayerTick`, so a headless check can push the character from the controller tick and read where it ended up.
+
+## Play-test 5, stage 2: the clock and the sky (UE 5.8.4, 2026-11-26)
+- A second atmosphere light: `UDirectionalLightComponent::SetAtmosphereSunLight(true)` plus `SetAtmosphereSunLightIndex(1)` makes the moon the sky atmosphere's second light, so the sky follows the sun by day and stays dark under the moon at night.
+- Two movable directional lights can both stay registered if only one casts shadows and the other has a lower `ForwardShadingPriority`; the sky swaps both when daylight passes one half.
+- Relighting every frame is wasteful: the sky only reapplies its lights when the shown hour moves by 0.01 (about every half second of play at 1.2 clock minutes a second).
+- A rotating mover (`ARoboCellEnvironment::HoldMotion` with a turn) is enough for clock hands: a hand drawn along +z in its pivot's frame turns clockwise as seen from -y with a positive pitch.
+- `UCharacterMovementComponent` carried the keeper (capsule 38/96) up onto a 34 cm cot frame and across the mattress even with `MaxStepHeight` 30: a low edge inside the capsule's lower hemisphere is climbable whatever the step height. A tall invisible blocker (a hidden `StaticMeshActor` cube in SL_Gameplay, like the boundary walls) gives the capsule a vertical face, and it stops. Tall props (the bench, the desk) never needed one.
+
+## Play-test 5, stage 3: the lorry and the belts (UE 5.8.4, 2026-11-26)
+- A mover can follow any path if the hold carries an offset as well as a phase: `ARoboCellEnvironment::HoldMotion(name, phase, visible, turn, offset)`. The lorry's parts are authored local to its centre (the motion's pivot), so the turn turns it about its own middle.
+- Collision copies for the keeper can sit on a mover (the lorry, the gate, the dock door's panels) and are moved with it; `SetRelativeLocation` teleports them, so a keeper standing in the way is pushed out rather than swept.
+- `FParse::Value` reads `-ClockTo=19.05` as a float; a shot can run the sim on with `URoboCellSimSubsystem::Advance` before the first frame so Core's state (the mail in) matches what is shown.
+
+## Play-test 5, stage 4: the arm lines and the countryside (UE 5.8.4, 2026-11-26)
+- `/Engine/BasicShapes/Cone` is centred like the other basic shapes (100 cm tall, 100 cm across its base), so stacked cones read as a fir only if the upper one starts where the lower one is as wide as the upper one's base; higher up its base shows as a brim.
+- A rotated cube half sunk into a box makes a gable roof: rotate 45 degrees about the ridge's axis and size it (w+overhang)/sqrt(2).
+- Runtime arms can be posed with plain `UStaticMeshComponent`s placed in world space each tick (a link is a cube between two joints, `(To-From).Rotation()`); kit material instances load with `LoadObject<UMaterialInterface>("/Game/RoboCell/Environment/Materials/MI_x.MI_x")`.
+- In the workshop smoke run the pilot plays eight fixed steps a frame, so night 1's shift lasts a few real seconds: presentation timers in real time (a line unfolding over 2 s) may never finish there. The check tests the line's state, not its running.

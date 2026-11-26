@@ -18,12 +18,12 @@ bool UOrderNo1Data::Build(RoboCell::GameData& Out,FString& Error) const {
             return Fail(Error,FString::Printf(TEXT("toy %d must be '%s'"),K,UTF8_TO_TCHAR(S.id.c_str())));
         if (T->DisplayName.IsEmpty() || T->HalfWidth<=0 || T->HalfWidth>.18f || T->Height<=0 || T->MassKg<=0 ||
             T->Softness<0 || T->Softness>1 || T->CentreTolerance<=0 || T->YawPeriod<0 || T->YawTolerance<0 ||
-            T->Coins<0 || T->FromDay<1)
+            T->Coins<0 || T->FromDay<1 || T->HalfLength<=0 || T->HalfLength>.3f)
             return Fail(Error,FString::Printf(TEXT("toy '%s' has a value out of range"),*T->Id.ToString()));
         S.name=Utf8(T->DisplayName);
         S.halfWidth=T->HalfWidth; S.height=T->Height; S.massKg=T->MassKg; S.softness=T->Softness;
         S.centreTolerance=T->CentreTolerance; S.yawPeriod=T->YawPeriod; S.yawTolerance=T->YawTolerance;
-        S.coins=T->Coins; S.fromDay=T->FromDay;
+        S.coins=T->Coins; S.fromDay=T->FromDay; S.halfLength=T->HalfLength;
     }
     if (Tools.Num()!=TOOL_KINDS) return Fail(Error,FString::Printf(TEXT("%d tools, expected %d"),Tools.Num(),TOOL_KINDS));
     for (int I=0;I<TOOL_KINDS;++I) {
@@ -59,6 +59,18 @@ bool UOrderNo1Data::Build(RoboCell::GameData& Out,FString& Error) const {
     D.catalog.transitBase=E->TransitBase; D.catalog.transitGain=E->TransitGain; D.catalog.softnessTransitLoss=E->SoftnessTransitLoss;
     D.minItems=E->MinItems; D.maxItems=E->MaxItems; D.hopperToys=E->HopperToys;
     D.electricityPerUnit=E->ElectricityPerUnit; D.electricityShare=E->ElectricityShare; D.shops=E->Shops.Num();
+    RoboCell::ClockPlan& K=D.clock;
+    K.dayRealMinutes=E->DayRealMinutes; K.wake=E->WakeHour; K.shiftStart=E->ShiftStartHour; K.shiftEnd=E->ShiftEndHour;
+    K.sunrise=E->SunriseHour; K.sunset=E->SunsetHour; K.lorry=E->LorryHour; K.lorryWait=E->LorryWaitMinutes;
+    auto Hour=[](float H) { return H>=0 && H<24; };
+    // The shift starts after waking and ends before the next wake; the sun rises before it sets.
+    if (K.dayRealMinutes<1 || K.dayRealMinutes>240 || !Hour(K.wake) || !Hour(K.shiftStart) || !Hour(K.shiftEnd) ||
+        !Hour(K.sunrise) || !Hour(K.sunset) || K.sunrise>=K.sunset || K.sinceWake(K.shiftStart)>=K.sinceWake(K.shiftEnd) ||
+        K.sinceWake(K.shiftEnd)<=0)
+        return Fail(Error,TEXT("clock hours out of order"));
+    // The lorry brings the night's orders, so it comes after waking and before the shift.
+    if (!Hour(K.lorry) || K.sinceWake(K.lorry)<=0 || K.sinceWake(K.lorry)>=K.sinceWake(K.shiftStart) || K.lorryWait<=0 || K.lorryWait>120)
+        return Fail(Error,TEXT("the lorry must come between waking and the shift"));
     D.days.clear();
     for (const UDayDefinition* Day:Days) {
         if (!Day || Day->Day<1 || Day->Orders<1 || Day->RitualSeconds<0 || Day->Act<1) return Fail(Error,TEXT("a day row is missing or out of range"));

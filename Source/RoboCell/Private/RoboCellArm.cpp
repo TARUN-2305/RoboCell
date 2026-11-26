@@ -18,7 +18,16 @@
 #include "Engine/SpotLight.h"
 #include "EngineUtils.h"
 #include "RoboCellEnvironment.h"
+#include "RoboCellSky.h"
+#include "RoboCellDock.h"
+#include "RoboCellLines.h"
 #include "GameDataAssets.h"
+#include "RoboCell/game/Contact.h"
+#include "Components/WidgetComponent.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Styling/CoreStyle.h"
 
 namespace {
 const FColor Graphite(44,56,62), Steel(102,122,128), Amber(246,149,36), Ivory(195,203,195);
@@ -63,7 +72,8 @@ void Beam(UStaticMeshComponent* C,FVector A,FVector B,double Width,double Height
 }
 using FMeshes=TArray<TObjectPtr<UStaticMeshComponent>>;
 // Pose the visual chain (3 links, 3 joints, palm, 2 fingers) from forward kinematics.
-void PoseChain(const RoboCell::ArmPose& P,float Grip,const FMeshes& Links,const FMeshes& Joints,UStaticMeshComponent* PalmBar,const FMeshes& Fingers,const FVector* SideOverride=nullptr) {
+// Fingers sit 2.5 + Stroke * Grip cm either side of the jaw centre (Classic 6.5; claw mode uses ClawState's stroke).
+void PoseChain(const RoboCell::ArmPose& P,float Grip,const FMeshes& Links,const FMeshes& Joints,UStaticMeshComponent* PalmBar,const FMeshes& Fingers,const FVector* SideOverride=nullptr,double Stroke=6.5) {
     const FVector Tip=CellPosition(P.tip);
     const FVector Axis=CellPosition(P.frame[4].column(0)).GetSafeNormal();
     const FVector Side=SideOverride?*SideOverride:CellPosition(P.frame[4].column(2)).GetSafeNormal();
@@ -73,9 +83,10 @@ void PoseChain(const RoboCell::ArmPose& P,float Grip,const FMeshes& Links,const 
         Beam(Links[I],Points[I],Points[I+1],14-I*2,17-I*3);
         Joints[I]->SetWorldLocation(Points[I]);
     }
-    Beam(PalmBar,Palm-Side*10,Palm+Side*10,4,5);
+    const double Spread=2.5+Stroke*Grip, PalmHalf=FMath::Max(10.,Spread+1);
+    Beam(PalmBar,Palm-Side*PalmHalf,Palm+Side*PalmHalf,4,5);
     for(int I=0;I<2;++I) {
-        const FVector Offset=Side*((I?1:-1)*(2.5+6.5*Grip));
+        const FVector Offset=Side*((I?1:-1)*Spread);
         Beam(Fingers[I],Palm+Offset,Tip+Offset,2,4);
     }
 }
@@ -254,7 +265,8 @@ void ARoboCellArm::BeginPlay() {
     if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) FloorMesh->SetVisibility(false);
     FloorMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     FloorMesh->SetRenderCustomDepth(true); FloorMesh->SetCustomDepthStencilValue(201);
-    auto* Table=Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},FColor(139,157,159));
+    // Order No. 1 works on a dark walnut bench (play-test 2: the light top glared white under the lamp).
+    auto* Table=Bench->Shape(Cube,{0,0,-5},{Half*2,Half*2,10},S.workshop.enabled?FColor(84,62,46):FColor(139,157,159));
     Table->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     Table->SetRenderCustomDepth(true); Table->SetCustomDepthStencilValue(200);
     for (int X:{-1,1}) for (int Y:{-1,1})
@@ -365,11 +377,13 @@ void ARoboCellArm::Refresh() {
         Forklift->SetActorLocationAndRotation(CellPosition(S.traffic.forklift),CellPosition(S.traffic.forkliftDirection).Rotation());
     }
     Operator->SetActorLocation(CellPosition(S.op.pos));
+    Operator->SetActorHiddenInGame(S.claw.enabled);   // Order No. 1: the keeper works alone
+    Operator->SetActorEnableCollision(!S.claw.enabled);   // and the hidden Lab operator must not block the walking keeper
     if (S.beepSerial!=LastBeep) {
         LastBeep=S.beepSerial;
         if (Alert) UGameplayStatics::PlaySound2D(this,Alert,.35f);
     }
-    if (S.set.safetyEnabled) {
+    if (S.set.safetyEnabled && !S.claw.enabled) {
         const bool Flash=(int(GetWorld()->GetTimeSeconds()*4)%2)==0;
         const auto Color=S.zoneBreached?(Flash?FColor::Red:FColor(130,25,16)):FColor(225,180,52);
         const double Radius=CellPosition({S.safetyRadius,0,0}).Size();
@@ -414,7 +428,8 @@ void ARoboCellArm::Refresh() {
         }
     }
     const FVector JawSide=CellPosition(RoboCell::yawAxis(RoboCell::jawYaw(S))).GetSafeNormal();
-    PoseChain(P,S.arm.theta[RoboCell::J_GRIPPER],Links,Joints,PalmBar,Fingers,S.claw.enabled?&JawSide:nullptr);
+    PoseChain(P,S.arm.theta[RoboCell::J_GRIPPER],Links,Joints,PalmBar,Fingers,S.claw.enabled?&JawSide:nullptr,
+        S.claw.enabled?CellPosition({S.claw.fingerStroke,0,0}).Size():6.5);
     for(int I=0;I<3;++I) Links[I]->SetMaterial(0,Paint(S.arm.linkHit[I]?FColor::Red:(I==2?Steel:Amber)));
     for(int I=0;I<2;++I) Fingers[I]->SetMaterial(0,Paint(S.arm.linkHit[2]?FColor::Red:Graphite));
     RefreshGhost(S);
@@ -522,6 +537,11 @@ void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
     }
     // Order No. 1: a child's letter pinned on the order board beside Cell A (factory only).
     if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
+        BuildDeskScreen();
+        // The packing line, the lorry and the post terminal (play-test 5, stage 3).
+        GetWorld()->SpawnActor<ARoboCellDock>()->Setup(OrderBox);
+        // The hall's arm lines (play-test 5, stage 4).
+        GetWorld()->SpawnActor<ARoboCellLines>();
         Letter=GetWorld()->SpawnActor<ARoboCellFixture>();
         Letter->SetActorLocation(FVector(420,673,182));
         Letter->Shape(Cube,{0,0,0},{34,.6,44},FColor(244,238,222));
@@ -535,7 +555,7 @@ void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
             Text->SetHorizontalAlignment(EHTA_Center);
             Text->SetVerticalAlignment(EVRTA_TextCenter);
             Text->SetWorldSize(Size);
-            Text->SetTextRenderColor(FColor(38,48,112));
+            Text->SetTextRenderColor(FLinearColor(FColor(38,48,112)).ToFColor(false));   // the text material reads it as linear
             Text->SetText(FText::FromString(Words));
             Text->RegisterComponent();
         };
@@ -546,16 +566,42 @@ void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
         Line(TEXT("-"),-14,2.1f);
         Letter->Shape(Cube,{-6,-.45,-14},{12,.2,3.2},FColor(168,178,204));   // the smudged name
     }
-    // The work lamp over Cell A (docs/12 §13.3: "the lamp clicks on").
-    WorkLamp=GetWorld()->SpawnActor<ASpotLight>(FVector(0,0,430),FRotator(-90,0,0));
+    // The work lamp over Cell A (docs/12 §13.3: "the lamp clicks on"), 4.3 m above the bench. Play-test 2: at 650 cd
+    // the bench was ten times brighter than in daylight and the colours burnt out; ~75 cd gives the day theme's 4 lux.
+    float LampCandelas=75;
+    FParse::Value(FCommandLine::Get(),TEXT("LampCd="),LampCandelas);
+    // ASpotLight's root already points down and SpawnActor composes the spawn rotation with it (a -90 pitch here aimed
+    // the lamp at the roof); and a light must be Movable before it can be turned at runtime. So: spawn unrotated, make
+    // it Movable, then aim it.
+    auto SpawnLamp=[this](const FVector& From,const FVector& At) {
+        auto* Light=GetWorld()->SpawnActor<ASpotLight>(From,FRotator::ZeroRotator);
+        if (Light && Light->GetLightComponent()) {
+            Light->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+            Light->SetActorRotation((At-From).Rotation());
+        }
+        return Light;
+    };
+    WorkLamp=SpawnLamp(FVector(0,0,430),FVector(0,0,0));
     if (auto* Lamp=WorkLamp?Cast<USpotLightComponent>(WorkLamp->GetLightComponent()):nullptr) {
-        Lamp->SetMobility(EComponentMobility::Movable);
         Lamp->SetIntensityUnits(ELightUnits::Candelas);
-        Lamp->SetIntensity(650);
-        Lamp->SetLightColor(FLinearColor(1,.82f,.6f));
-        Lamp->SetInnerConeAngle(22);
-        Lamp->SetOuterConeAngle(42);
+        Lamp->SetIntensity(LampCandelas);
+        Lamp->SetLightColor(FLinearColor(1,.8f,.56f));
+        Lamp->SetInnerConeAngle(20);
+        Lamp->SetOuterConeAngle(34);
         Lamp->SetAttenuationRadius(1500);
+    }
+    // A clip light over the order board, on the same switch: the letter and M.'s notes are where the story lives, and
+    // with the hall dark they need their own light (play-test 2).
+    if (GetWorld()->GetMapName().Contains(TEXT("L_Factory_Persistent"))) {
+        BoardLamp=SpawnLamp(FVector(300,470,195),FVector(300,674,185));
+        if (auto* Lamp=BoardLamp?Cast<USpotLightComponent>(BoardLamp->GetLightComponent()):nullptr) {
+            Lamp->SetIntensityUnits(ELightUnits::Candelas);
+            Lamp->SetIntensity(LampCandelas*.25f);
+            Lamp->SetLightColor(FLinearColor(1,.84f,.64f));
+            Lamp->SetInnerConeAngle(34);
+            Lamp->SetOuterConeAngle(50);
+            Lamp->SetAttenuationRadius(600);
+        }
     }
 }
 float RitualClock(const RoboCell::App& S) {
@@ -582,6 +628,7 @@ void ARoboCellArm::RefreshDay(const RoboCell::App& S) {
     if (WorkLamp && WorkLamp->GetLightComponent()) {
         const bool On=Ritual<0 || Ritual>=.95f || (Ritual>=.45f && Ritual<.6f);
         if (WorkLamp->GetLightComponent()->IsVisible()!=On) WorkLamp->GetLightComponent()->SetVisibility(On);
+        if (BoardLamp && BoardLamp->GetLightComponent()->IsVisible()!=On) BoardLamp->GetLightComponent()->SetVisibility(On);
     }
     // M.'s notes go up on the board beside Order No. 1, in the order they arrived.
     if (Letter && NoteSerial!=W.story.serial) {
@@ -608,35 +655,149 @@ void ARoboCellArm::RefreshDay(const RoboCell::App& S) {
                 Text->SetHorizontalAlignment(EHTA_Center);
                 Text->SetVerticalAlignment(EVRTA_TextCenter);
                 Text->SetWorldSize(2.25f);
-                Text->SetTextRenderColor(FColor(40,40,46));
+                Text->SetTextRenderColor(FLinearColor(FColor(40,40,46)).ToFColor(false));   // linear: ink, not grey
                 Text->SetText(FText::FromString(Lines[L]));
                 Text->RegisterComponent();
             }
             Notes.Add(Note);
         }
     }
-    // The dock (docs/12 §14, zone H) stays shut until M.'s night-3 note. Then the door is up, and each evening the
-    // truck backs in, waits, and leaves with the boxes.
-    const bool Dock=storyWorld(W,"dock");
-    float Evening=-1;
-    if (W.cycle.phase==DayPhase::Evening) {
-        Evening=W.cycle.phaseTime;
-        FParse::Value(FCommandLine::Get(),TEXT("EveningAt="),Evening);
-    }
-    const bool TruckShown=Dock && Evening>=0 && Evening<12;
-    const float Truck=!TruckShown?0.f:Evening<4?FMath::InterpEaseOut(4.f,-.95f,Evening/4,2.f):
-        Evening<8?-.95f:FMath::InterpEaseIn(-.95f,4.f,(Evening-8)/4,2.f);
+    // The lorry, the dock door and the gate follow the clock (ARoboCellDock, play-test 5 stage 3).
     for (TActorIterator<ARoboCellEnvironment> It(GetWorld());It;++It) {
-        It->HoldMotion(TEXT("DockDoor"),Dock?3.3f:-1.f,true);
-        It->HoldMotion(TEXT("Truck"),Truck,TruckShown);
+        // Zone F (docs/12 §14): the crane stays parked against the north wall until it wakes on day 6. Sweeping over
+        // the cell it blocked the overhead view (play-test 5).
+        It->HoldMotion(TEXT("Crane"),2.4f,true);
     }
+    // The controls desk (play-test 5) answers the claw: the joystick leans the way the claw moves (Core x/z are UE
+    // y/-x) and twists with the jaws, the grip button lights while a toy is held, and the stack light is green
+    // through the shift and amber in the morning and evening.
+    constexpr float Lean=18, Twist=14;
+    const FRotator Stick(S.claw.input.z*Lean,S.claw.rollInput*Twist,S.claw.input.x*Lean);
+    DeskStick=FMath::RInterpTo(DeskStick,S.claw.enabled?Stick:FRotator::ZeroRotator,GetWorld()->GetDeltaSeconds(),14.f);
+    const bool Shift=S.claw.enabled && W.cycle.phase==DayPhase::Shift;
+    // The hall clock's hands (play-test 5, stage 2): pitch turns them clockwise as seen from the hall.
+    const float Shown=ARoboCellSky::ShownHour(W);
+    const FRotator HourHand(FMath::Fmod(Shown,12.f)*30.f,0,0), MinuteHand(FMath::Frac(Shown)*360.f,0,0);
+    for (TActorIterator<ARoboCellEnvironment> It(GetWorld());It;++It) {
+        It->HoldMotion(TEXT("ClockHour"),0,true,HourHand);
+        It->HoldMotion(TEXT("ClockMinute"),0,true,MinuteHand);
+        It->HoldMotion(TEXT("DeskStick"),0,true,DeskStick);
+        It->HoldMotion(TEXT("DeskGripLit"),0,S.claw.enabled && S.arm.heldPart>=0);
+        It->HoldMotion(TEXT("DeskGreenLit"),0,Shift);
+        It->HoldMotion(TEXT("DeskAmberLit"),0,S.claw.enabled && !Shift);
+    }
+}
+// The controls desk's screen (play-test 5): a Slate panel drawn in world space over the desk's display
+// (factory_layout.py controls_desk: 80 x 34 cm, leaning back 12 degrees), so the desk shows what you are doing there.
+void ARoboCellArm::BuildDeskScreen() {
+    DeskScreen=NewObject<UWidgetComponent>(this);
+    AddInstanceComponent(DeskScreen);
+    DeskScreen->SetupAttachment(GetRootComponent());
+    DeskScreen->SetWidgetSpace(EWidgetSpace::World);
+    DeskScreen->SetDrawSize(FVector2D(640,272));
+    DeskScreen->SetBlendMode(EWidgetBlendMode::Opaque);
+    DeskScreen->SetTwoSided(true);
+    DeskScreen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    DeskScreen->SetCastShadow(false);
+    DeskScreen->SetCanEverAffectNavigation(false);
+    DeskScreen->RegisterComponent();
+    DeskScreen->SetWorldLocationAndRotation(FVector(-285,-193.4,9.8),FRotator(12,-90,0));
+    DeskScreen->SetWorldScale3D(FVector(80./640));
+    const TSharedRef<SVerticalBox> Column=SNew(SVerticalBox);
+    auto Line=[&](int Size,const ANSICHAR* Weight,const FLinearColor& Color,float Gap) {
+        TSharedPtr<STextBlock> Text;
+        Column->AddSlot().AutoHeight().Padding(0,Gap,0,0)
+            [SAssignNew(Text,STextBlock).Font(FCoreStyle::GetDefaultFontStyle(Weight,Size)).ColorAndOpacity(Color)];
+        ScreenLines.Add(Text);
+    };
+    // Soft colours: the screen is unlit and must not glare in the dark hall.
+    Line(20,"Bold",FLinearColor(.16f,.42f,.42f),0);    // night and phase
+    Line(40,"Bold",FLinearColor(.72f,.76f,.72f),4);    // order number
+    Line(21,"Regular",FLinearColor(.5f,.44f,.32f),0);  // shop and box count
+    Line(24,"Regular",FLinearColor(.62f,.66f,.62f),12);   // what the order still needs
+    Line(23,"Bold",FLinearColor(.5f,.5f,.5f),10);      // the claw's state (coloured per state)
+    DeskScreen->SetSlateWidget(SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+        .BorderBackgroundColor(FLinearColor(.006f,.014f,.016f)).Padding(FMargin(30,22))[Column]);
+}
+void ARoboCellArm::RefreshDeskScreen(const RoboCell::App& S) {
+    using namespace RoboCell;
+    if (!DeskScreen || ScreenLines.Num()<5) return;
+    const auto& W=S.workshop;
+    const auto* Data=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->GameData();
+    const DayPhase Phase=W.cycle.phase;
+    const float Shown=ARoboCellSky::ShownHour(W);
+    FString Needs;
+    for (int K=0;K<TOY_KINDS;++K)
+        if (W.order.need[K]) Needs+=FString::Printf(TEXT("%s%s  %d / %d"),Needs.IsEmpty()?TEXT(""):TEXT("      "),
+            UTF8_TO_TCHAR(W.data.catalog.toys[K].name.c_str()),W.order.have[K],W.order.need[K]);
+    const RoboCell::ClockPlan& K=W.data.clock;
+    FString Status=TEXT("READY   move over a toy");
+    FLinearColor Tone(.42f,.48f,.46f);
+    if (Phase==DayPhase::Morning) {
+        // Play-test 5, stage 3: the orders come with the lorry and are read at the post by the dock.
+        Status=!W.post.arrived?FString::Printf(TEXT("LORRY AT %s   it brings the orders"),*ARoboCellSky::ClockText(K.lorry)):
+            W.post.unread()?FString(TEXT("MAIL AT THE POST   by the dock")):
+            FString::Printf(TEXT("SHIFT AT %s   Space starts it now"),*ARoboCellSky::ClockText(K.shiftStart));
+        Tone=FLinearColor(.62f,.42f,.14f);
+    }
+    else if (Phase==DayPhase::Evening) { Status=TEXT("OFF DUTY   the cot is by the west wall"); Tone=FLinearColor(.62f,.42f,.14f); }
+    else if (S.arm.heldPart>=0) {
+        const Part& Held=S.parts[S.arm.heldPart];
+        const bool Over=overOrderBox(S,Held.pos);
+        Status=Over?FString(TEXT("OVER THE BOX   Space drops it")):
+            FString::Printf(TEXT("HOLDING  %s"),UTF8_TO_TCHAR(W.data.catalog.toy(ToyKind(Held.kind)).name.c_str()));
+        Tone=Over?FLinearColor(.22f,.6f,.3f):FLinearColor(.62f,.42f,.14f);
+    }
+    FString Text[]={
+        FString::Printf(TEXT("NIGHT %d   /   %s   /   %s"),W.cycle.day,
+            Phase==DayPhase::Morning?TEXT("BEFORE THE SHIFT"):Phase==DayPhase::Shift?TEXT("SHIFT"):TEXT("OFF DUTY"),*ARoboCellSky::ClockText(Shown)),
+        FString::Printf(TEXT("ORDER  #%d"),W.order.number),
+        FString::Printf(TEXT("%s      box %d of %d"),Data?*Data->ShopName(W.order.shop).ToString():TEXT(""),
+            FMath::Min(W.cycle.ordersToday+1,dayPlan(W).orders),dayPlan(W).orders),
+        Needs, Status};
+    if (Phase==DayPhase::Morning && W.post.unread()) {   // the orders are still in the post
+        Text[1]=TEXT("TONIGHT'S POST");
+        Text[2]=FString::Printf(TEXT("%d boxes to pack"),dayPlan(W).orders);
+        Text[3]=FString();
+    }
+    for (int L=0;L<5;++L)
+        if (!ScreenLines[L]->GetText().ToString().Equals(Text[L])) ScreenLines[L]->SetText(FText::FromString(Text[L]));
+    ScreenLines[4]->SetColorAndOpacity(Tone);
 }
 void ARoboCellArm::RefreshWorkshop(const RoboCell::App& S) {
     RefreshDay(S);
+    RefreshDeskScreen(S);
     ProgramGhostPeak=FMath::Max(ProgramGhostPeak,ProgramGhostState());
     for (int I=0;I<Parts.Num() && I<int(S.parts.size());++I)
         if (S.parts[I].kind>=0) Parts[I]->SetActorRotation(FRotator(0,90-S.parts[I].yaw,0));
-    if (S.arm.heldPart>=0) return;
+    if (S.arm.heldPart>=0) {
+        // Drop guide (play-test 4): a plumb line from the held toy to where it would land, its outline there, and the
+        // box rim lit, green when the drop lands in the box, amber when it would land outside.
+        if (S.workshop.cycle.phase!=RoboCell::DayPhase::Shift) return;
+        const auto& Held=S.parts[S.arm.heldPart];
+        const bool Over=RoboCell::overOrderBox(S,Held.pos);
+        const FColor Guide=Over?FColor(70,220,110):FColor(250,180,40);
+        const RoboCell::Vec3 Land=RoboCell::landingSpot(S);
+        const RoboCell::Solid F=RoboCell::toySolidAt(S,Held.kind,Land,Held.yaw);
+        const FVector Base=CellPosition(Land)+FVector(0,0,.6);
+        DrawDebugLine(GetWorld(),CellPosition(Held.pos),Base,Guide,false,-1,0,.6f);
+        if (F.disc) DrawDebugCircle(GetWorld(),Base,CellPosition({F.hu,0,0}).Size(),32,Guide,false,-1,0,1.2f,FVector::ForwardVector,FVector::RightVector,false);
+        else {
+            const RoboCell::Vec3 U(F.ux,0,F.uz), V(F.uz,0,-F.ux);
+            FVector Corner[4];
+            for (int I=0;I<4;++I)
+                Corner[I]=CellPosition(Land+U*((I==0||I==3)?F.hu:-F.hu)+V*(I<2?F.hv:-F.hv))+FVector(0,0,.6);
+            for (int I=0;I<4;++I) DrawDebugLine(GetWorld(),Corner[I],Corner[(I+1)%4],Guide,false,-1,0,1.2f);
+        }
+        if (Over) {
+            const auto& W=S.workshop;
+            const double Half=CellPosition({W.boxHalf,0,0}).Size(), Top=CellPosition({0,W.boxHeight,0}).Z+.5;
+            const FVector C=CellPosition(W.boxPos);
+            const FVector Rim[4]={C+FVector(-Half,-Half,Top),C+FVector(Half,-Half,Top),C+FVector(Half,Half,Top),C+FVector(-Half,Half,Top)};
+            for (int I=0;I<4;++I) DrawDebugLine(GetWorld(),Rim[I],Rim[(I+1)%4],Guide,false,-1,0,1.5f);
+        }
+        return;
+    }
     // Grip ring: the grip the player would get right now (green secure, amber wobbly, red slips).
     int Toy;
     const auto Grip=RoboCell::previewGrip(S,Toy);

@@ -233,7 +233,7 @@ The loop:
 |---|---|---|---|
 | A, Cell A | One lamp | Day 1 | Cell lights. The radio turns on at the first coin |
 | I, training corner | Dark board | Day 1 | Order board, notes, Order No. 1 |
-| C, main hall | Dark | Days 2–14 | Bays light row by row |
+| C, main hall | Dark | Days 2–14 | Bays light row by row. Its arm lines wake one a night with a note from M. (play-test 5, stage 4): the east line at night 1's first coin, the west line with night 2's first box, the stacker with night 3's |
 | H, dock | Shut | Day 3 | Door rolls up and the evening truck arrives |
 | F, crane | Still | Day 6 | The crane moves stock. Fans spin |
 | D, cells 02–04 | Covered | Days 8, 12, 16 | Each runs your saved programs |
@@ -311,6 +311,75 @@ The full 20-day story, Acts II–III and the ending land in Gate 08, with UI, au
 1. Done 2026-11-25: docs/01 pillars and R5, docs/03 classes, docs/04 Phase 7/8, and docs/07 reduced to the requirements it still carries.
 2. **Grab prototype** in the factory: four toys, claw mode, grip ring, slip reasons, hopper pile, one order box, coins, two upgrades. The user reviews the feel.
 3. Then days 1–3, the economy simulation and the first story beats.
+
+## 23. The keeper on foot (play-test 5, 2026-11-26)
+The user asked to walk the factory freely, to work the arm from the controls desk, to have a clock with shift hours and
+targets, and to have free time to roam or sleep. They also asked for a lorry that brings mail each evening and leaves
+with the boxes, conveyors to and from the bench, fake arm lines, sky and scenery, and a world boundary only the lorry
+crosses. This changes how the game is seen: the keeper is no longer an off-screen camera but a person in the hall.
+
+**Built (stage 1):**
+- **The keeper** is a third-person character (the UE5 mannequin, khaki work clothes, a shoulder lantern). WASD walks
+  relative to the camera, Shift runs, Space jumps, the mouse looks, the wheel sets the camera distance. Walls, racks,
+  the bench, the desk, the dock door and the boundary fence stop it. The keeper is presentation only: Core never knows
+  where it is, so replays and the pilot are unchanged.
+- **The controls desk** at the open corner of the cell replaces the pendant on a stick. It is a standing console: a
+  cabinet, a sloped panel with a joystick, the grip button, keys and an emergency stop, a screen hood and a stack
+  light. **E** at the desk takes the controls: the view goes to the bench camera and the claw answers as before. **Tab**
+  or **Esc** steps away. The desk answers the claw: the joystick leans the way the claw moves, the grip button lights
+  while a toy is held, the stack light is green through the shift and amber in the morning and evening, and the screen
+  shows the night, the order, what it still needs and what the claw is doing.
+- **The board** can be read: **E** in front of it opens M.'s notes on a card (A/D turn them).
+- **The site:** a staff door in the south wall, grass round the hall, lamp posts, and a fence round the site. The east
+  gate is the lorry's; an invisible wall keeps the keeper in.
+
+**Built (stage 2, the clock):** the user chose a night shift (the story stays a night keeper's) and a receipt on time
+whatever was packed.
+- **A 24-hour clock in Core** (deterministic, replay-hashed, in the economy data): a whole day in 20 minutes of play
+  (1.2 clock minutes a second). The keeper wakes at 18:30; the shift starts by itself at 20:00 (or earlier from the
+  desk) and ends at 04:00 with the night's target of boxes; if the clock runs out first, the receipt prints with what
+  was packed and no other penalty. Off duty, the keeper roams or sleeps; staying up, the next night begins at 18:30.
+- **Sleeping:** a cot by the west wall. E there after the shift fades to the next 18:30; before or during the shift it
+  says when. Space on the receipt at the desk sleeps too.
+- **The sky:** a sun that rises at 06:00 and sets at 18:00 (east to south to west), a cool moon that keeps the tuned
+  night look, and fills and fog blended between the Night and Day themes by daylight. Daylight through the skylights
+  by day; through the shift it is night.
+- **The time** is on the HUD, on the desk's screen and on a clock on the hall's north wall.
+
+**Built (stage 3, the lorry and the mail):**
+- **The lorry** comes every evening, from night 1. It drives down a road from the east, through the gate (a leaf that
+  slides open for it), swings north in the yard and backs round to the dock door, which rises in two panels. It is at the
+  dock at 19:00, waits 20 minutes while the boxes go on, and pulls straight out the way it came. Core knows only the two
+  moments (19:00 the mail is in, 19:20 the dock's boxes are gone); the drive follows the clock in presentation.
+- **The post:** tonight's orders are written when the keeper wakes and come in the post with M.'s notes for the night.
+  The post terminal by the dock shows how many letters wait; E there opens them (A/D turn them). Reading an order puts
+  it on tonight's list (the HUD shows the list before the shift); reading a note pins it on the board. The desk starts
+  the shift early only once everything is read; at 20:00 anything unread is opened for you, so a night never stalls.
+- **The packing line:** two belts run at bench height from the bench to the dock through a gap in the cell fence. When
+  an order is packed, its box is taped shut and rides the outfeed belt to the dock, where full boxes queue for the lorry;
+  an empty slides in on the infeed belt from a box folder at the dock and is pushed onto the bench. The lorry takes the
+  queued boxes the next evening, one by one.
+- **Story text:** the job listing now says orders come by the evening lorry, the first-coin note says the belt takes
+  the boxes to the dock, and night 3's truck note is about the driver (the dock no longer waits for it to open).
+
+**Built (stage 4, the rest of the factory):**
+- **Three arm lines** in the hall, each a belt that indexes one pitch every few seconds with arms beside it. Line 1 (east
+  of the cell) makes wooden blocks: an arm lifts a raw block from a bin onto the belt, one paints it, one stamps a pale
+  tile on top, the last swings it into a tote. Line 2 (west, by Cell 02) makes balls: load, paint, unload. Line 3, the
+  stacker in the south bay, takes cartons that come through a strip curtain in the south wall and stacks them twelve to
+  a pallet.
+- **They wake with the story** (§14: the hall wakes up). A line sleeps dark, its arms folded, until a note from M. wakes
+  it: the east line at night 1's first coin ("Listen: the east line has woken up to keep you company"), the west line
+  with night 2's first box, the stacker with night 3's. Its lamps stutter on, its arms unfold, and a toast says so.
+  Awake, a line works through the shift (green stack light) and rests the rest of the night (amber), finishing the
+  cycle it is in. Core knows only which notes fired (the beats' world changes `line_east`, `line_west`, `line_south`);
+  the arms and toys are presentation.
+- **Outside the fence:** land to the horizon with fields and hedges, clumps of trees with clearings between them, a
+  village to the west whose windows are lit at night, a farm with a barn and a silo and a water tower to the north,
+  poles and wires along the road, a railway embankment the road passes under (the lorry comes and goes in the dark of
+  its bridge), and hills all round with a far blue range behind them.
+
+**Next:** Gate 07's remaining items (the teach pendant, save/load, the pacing simulation, the claw tunables in data).
 
 ## Sources
 - Unharvest: https://store.steampowered.com/app/5138990/Unharvest/ · https://impress.games/press-kit/skorpiondev/unharvest

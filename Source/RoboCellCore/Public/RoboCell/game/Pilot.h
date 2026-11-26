@@ -12,7 +12,8 @@ struct PilotCommand {
     bool grip = false;
     bool switchTool = false;
     bool buy = false;
-    bool advance = false;   // skip the morning ritual, or start the next day from the evening
+    bool advance = false;   // start the shift from the morning (the desk's Space), or the next day from the evening
+    int read = -1;          // read this letter at the dock terminal
     Upgrade upgrade = Upgrade::RubberPads;
 };
 struct Pilot {

@@ -52,7 +52,7 @@ else:
     toys = [put(data(f"DA_Toy_{t['id']}", unreal.ToyDefinition), id=t["id"], display_name=text(t["name"]),
                 half_width=t["half_width"], height=t["height"], mass_kg=t["mass_kg"], softness=t["softness"],
                 centre_tolerance=t["centre_tolerance"], yaw_period=t["yaw_period"], yaw_tolerance=t["yaw_tolerance"],
-                coins=t["coins"], from_day=t["from_day"]) for t in G.TOYS]
+                coins=t["coins"], from_day=t["from_day"], half_length=t["half_length"]) for t in G.TOYS]
     tools = [put(data(f"DA_Tool_{t['id']}", unreal.ToolDefinition), id=t["id"], display_name=text(t["name"]),
                  fit={k: float(v) for k, v in t["fit"].items()}, takes_pads=t["takes_pads"]) for t in G.TOOLS]
     e = G.ECONOMY
@@ -66,7 +66,10 @@ else:
                   transit_gain=e["transit_gain"], softness_transit_loss=e["softness_transit_loss"], upgrades=upgrades,
                   min_items=e["min_items"], max_items=e["max_items"], hopper_toys=e["hopper_toys"],
                   electricity_per_unit=e["electricity_per_unit"], electricity_share=e["electricity_share"],
-                  shops=[text(s) for s in e["shops"]])
+                  shops=[text(s) for s in e["shops"]], day_real_minutes=e["day_real_minutes"], wake_hour=e["wake_hour"],
+                  shift_start_hour=e["shift_start_hour"], shift_end_hour=e["shift_end_hour"],
+                  sunrise_hour=e["sunrise_hour"], sunset_hour=e["sunset_hour"], lorry_hour=e["lorry_hour"],
+                  lorry_wait_minutes=e["lorry_wait_minutes"])
     days = [put(data(f"DA_Day_{d['day']:02d}", unreal.DayDefinition), day=d["day"], act=d["act"], orders=d["orders"],
                 ritual_seconds=d["ritual_seconds"], title=text(d["title"])) for d in G.DAYS]
     when = {"DayStart": unreal.BeatWhen.DAY_START, "FirstCoin": unreal.BeatWhen.FIRST_COIN,

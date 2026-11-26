@@ -25,6 +25,11 @@ struct ClawState {
     float speed = 2.6f, gentleSpeed = 1.1f, accel = 14, gentleAccel = 4.5f, rollSpeed = 90;
     float minReach = .9f, maxReach = 3.55f, minHeight = .12f, maxHeight = 2.2f, carryHeight = 1.0f;
     float captureRadius = .3f;
+    // Claw geometry (units), the same numbers the visual chain draws (game/Contact.h): each finger sits
+    // fingerClosed + fingerStroke * opening from the jaw centre and rises palmDrop to the palm bar (half length at
+    // least palmHalf); the wrist link stands above the palm.
+    float fingerClosed = .05f, fingerStroke = .2f, fingerHalf = .02f, fingerDepth = .04f;
+    float palmDrop = .25f, palmHalf = .2f, wristHalf = .1f;
 };
 
 struct Order {
@@ -36,6 +41,23 @@ struct Order {
     bool neat = true;       // every packed toy landed inside the inner footprint
     int items() const { int n = 0; for (int v : need) n += v; return n; }
     int packed() const { int n = 0; for (int v : have) n += v; return n; }
+};
+
+// The night's post (play-test 5, stage 3). The lorry brings it at ClockPlan::lorry: M.'s notes for the night and one
+// letter per order from the shops. Reading a letter at the dock terminal turns it into a task: a note goes up on the
+// board, an order joins tonight's list. The desk starts the shift early only once everything is read; at the shift's
+// start anything still unread is opened for you.
+enum class LetterKind : uint8_t { Note, Order };
+struct Letter {
+    LetterKind kind = LetterKind::Order;
+    int ref = 0;        // Note: the beat's index; Order: its place in tonight's list
+    bool read = false;
+};
+struct Post {
+    std::vector<Letter> letters;
+    bool arrived = false;   // the lorry has been tonight and left the mail
+    bool loaded = false;    // ...and has gone again, with the boxes from the dock
+    int unread() const { int n = 0; for (const Letter& l : letters) n += !l.read; return n; }
 };
 
 enum class Upgrade : uint8_t { RubberPads, VJaws, Count };
@@ -51,6 +73,7 @@ struct GameData {
     float electricityPerUnit = .02f;   // coins per unit of claw travel
     float electricityShare = .2f;      // the bill never exceeds this share of the day's earnings
     int shops = 5;                     // toy shops that send orders
+    ClockPlan clock;
     std::vector<DayPlan> days;         // sorted by day
     std::vector<StoryBeat> beats;      // in authoring order
 };
@@ -65,11 +88,15 @@ struct Workshop {
     ToolKind tool = ToolKind::Jaws;
     int coins = 0, ordersDone = 0, lastPayout = 0, lastStars = 0;
     int grips = 0, slips = 0, drops = 0;
-    Order order;
+    Order order;                 // the order on the bench: tonight[cycle.ordersToday] while the shift runs
+    std::vector<Order> tonight;  // the night's orders, written at waking and delivered in the post
+    Post post;
+    int dockBoxes = 0;           // packed boxes waiting at the dock for the lorry
+    int shipped = 0;             // boxes the lorry has taken
     DayCycle cycle;
     StoryState story;
     Vec3 boxPos{-1.6f, 0, -2.0f};
-    float boxHalf = .5f, boxFloor = .04f;
+    float boxHalf = .5f, boxFloor = .04f, boxWall = .04f, boxHeight = .38f;
     Vec3 hopperMin{1.5f, 0, -1.35f}, hopperMax{3.1f, 0, 1.35f};   // every spot within claw reach
     // Last grab for the HUD tag (presentation reads it; replay-relevant parts are hashed).
     GripResult lastGrip;
@@ -79,8 +106,11 @@ struct Workshop {
 
 ROBOCELLCORE_API void configureGame(App& a, const GameData& data);   // before startWorkshop
 ROBOCELLCORE_API void startWorkshop(App& a);                          // night 1, morning
-ROBOCELLCORE_API void skipRitual(App& a);                             // morning -> shift
-ROBOCELLCORE_API void nextDay(App& a);                                // evening -> the next morning
+ROBOCELLCORE_API void skipRitual(App& a);                             // morning -> shift now, opening any unread mail
+ROBOCELLCORE_API bool startShift(App& a);                             // the desk's Space: once the mail is read
+ROBOCELLCORE_API bool readLetter(App& a, int index);                  // the dock terminal: a letter becomes a task
+ROBOCELLCORE_API void nextDay(App& a);                                // evening -> the next morning (sleeping)
+ROBOCELLCORE_API float clockHour(const Workshop& w);                  // the time of day, 0-24
 ROBOCELLCORE_API const DayPlan& dayPlan(const Workshop& w);
 ROBOCELLCORE_API bool toyAvailable(const Workshop& w, ToyKind k);
 ROBOCELLCORE_API bool upgradeAvailable(const Workshop& w, Upgrade u);
@@ -97,5 +127,7 @@ ROBOCELLCORE_API GripResult previewGrip(const App& a, int& toy);
 ROBOCELLCORE_API float jawYaw(const App& a);
 ROBOCELLCORE_API Vec3 toyGraspPoint(const App& a, int index);
 ROBOCELLCORE_API bool orderNeeds(const App& a, ToyKind k);
+// A toy released with its base centre here falls into the order box.
+ROBOCELLCORE_API bool overOrderBox(const App& a, const Vec3& base);
 
 } // namespace RoboCell

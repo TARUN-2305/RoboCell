@@ -28,3 +28,8 @@ if (!(Select-String -LiteralPath $factoryLog -SimpleMatch 'ROBOCELL_FACTORY_CHEC
 $workshopLog="$Repo/Saved/Logs/WorkshopCheck.log"
 Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_Factory_Persistent','-game','-OrderNo1','-RoboCellWorkshopCheck','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$workshopLog")
 if (!(Select-String -LiteralPath $workshopLog -SimpleMatch 'ROBOCELL_WORKSHOP_CHECK pass=1' -Quiet)) { throw "Order No. 1 workshop check failed. See $workshopLog" }
+# Play-test 5: the walking keeper. Walls, the boundary fence, the lorry's gate, the bench and the desk stop it; the staff
+# door lets it out; the controls desk takes over the view and gives it back. Needs Tools/characters.ps1 (the mannequin).
+$keeperLog="$Repo/Saved/Logs/KeeperCheck.log"
+Invoke-Checked $Editor @($Project,'/Game/RoboCell/Maps/L_Factory_Persistent','-game','-OrderNo1','-RoboCellKeeperCheck','-UseFixedTimeStep','-FPS=60','-unattended','-NullRHI','-nosound','-nosplash',"-abslog=$keeperLog")
+if (!(Select-String -LiteralPath $keeperLog -SimpleMatch 'ROBOCELL_KEEPER_CHECK pass=1' -Quiet)) { throw "Keeper walk check failed. See $keeperLog" }

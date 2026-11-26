@@ -54,11 +54,17 @@ uint64_t stateHash(const App& a) {
         for (bool owned:w.owned) d.add(owned);
         d.add(w.order.number); d.add(w.order.shop); d.add(w.order.dropped); d.add(w.order.neat);
         const auto& c=w.cycle;
-        d.add(c.day); d.add(int(c.phase)); d.add(c.phaseTime); d.add(c.ordersToday);
+        d.add(c.day); d.add(int(c.phase)); d.add(c.phaseTime); d.add(c.minutes); d.add(c.ordersToday);
         d.add(c.today.orders); d.add(c.today.stars); d.add(c.today.earned); d.add(c.today.electricity);
         d.add(uint32_t(w.story.fired.size()));
         for (int beat:w.story.fired) d.add(beat);
         for (int k=0;k<TOY_KINDS;++k) { d.add(w.order.need[k]); d.add(w.order.have[k]); }
+        // The night's post and the dock (play-test 5, stage 3).
+        d.add(uint32_t(w.tonight.size()));
+        for (const auto& o:w.tonight) { d.add(o.number); d.add(o.shop); for (int k=0;k<TOY_KINDS;++k) d.add(o.need[k]); }
+        d.add(uint32_t(w.post.letters.size())); d.add(w.post.arrived); d.add(w.post.loaded);
+        for (const auto& l:w.post.letters) { d.add(int(l.kind)); d.add(l.ref); d.add(l.read); }
+        d.add(w.dockBoxes); d.add(w.shipped);
         for (const auto& p:a.parts) { d.add(p.kind); d.add(p.yaw); d.add(p.gripLimit); d.add(p.packed); }
     }
     if (a.puzzle.level) {

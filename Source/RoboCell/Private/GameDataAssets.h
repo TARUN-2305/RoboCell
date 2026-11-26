@@ -21,6 +21,7 @@ public:
     UPROPERTY(EditAnywhere) float YawTolerance=50;
     UPROPERTY(EditAnywhere) int32 Coins=1;
     UPROPERTY(EditAnywhere) int32 FromDay=1;
+    UPROPERTY(EditAnywhere) float HalfLength=.15f;      // across the grasp axis: the collision footprint
 };
 
 UCLASS(BlueprintType)
@@ -59,6 +60,16 @@ public:
     UPROPERTY(EditAnywhere) float ElectricityPerUnit=.02f;
     UPROPERTY(EditAnywhere) float ElectricityShare=.2f;
     UPROPERTY(EditAnywhere) TArray<FText> Shops;            // toy shops that send orders
+    // The 24-hour clock (Core ClockPlan): real minutes per day, and hours of the day (0-24).
+    UPROPERTY(EditAnywhere) float DayRealMinutes=20;
+    UPROPERTY(EditAnywhere) float WakeHour=18.5f;
+    UPROPERTY(EditAnywhere) float ShiftStartHour=20;
+    UPROPERTY(EditAnywhere) float ShiftEndHour=4;
+    UPROPERTY(EditAnywhere) float SunriseHour=6;
+    UPROPERTY(EditAnywhere) float SunsetHour=18;
+    // The lorry (Core ClockPlan::lorry, lorryWait): the hour it reaches the dock with the mail, and minutes it waits.
+    UPROPERTY(EditAnywhere) float LorryHour=19;
+    UPROPERTY(EditAnywhere) float LorryWaitMinutes=20;
 };
 
 UCLASS(BlueprintType)

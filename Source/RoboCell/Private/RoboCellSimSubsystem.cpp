@@ -134,11 +134,12 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
             startWorkshop(S);
         }
         break;
-    // Morning: skip the ritual. Evening: start the next day.
+    // Morning: start the shift (once the mail is read). Evening: start the next day.
     case ECellAction::NextPhase:
-        if (S.workshop.cycle.phase==DayPhase::Morning) skipRitual(S);
+        if (S.workshop.cycle.phase==DayPhase::Morning) startShift(S);
         else if (S.workshop.cycle.phase==DayPhase::Evening) nextDay(S);
         break;
+    case ECellAction::ReadMail: readLetter(S,Cmd.Value); break;   // the dock terminal (play-test 5, stage 3)
     case ECellAction::Claw: setClawInput(S,Cmd.Target,(Cmd.Value&3)-1,(Cmd.Value&4)!=0); break;
     case ECellAction::ClawGrip: clawGrip(S); break;
     case ECellAction::Tool: cycleTool(S); break;

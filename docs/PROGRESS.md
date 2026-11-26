@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). Nights 1–3 are playable, with the ritual, receipts, story notes and the dock, on DataAssets. The user accepted the grab feel. Gate 07 still needs the teach pendant, save/load with migration, and the pacing simulation.
+Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). Nights 1–3 are playable, with the ritual, receipts, story notes and the dock, on DataAssets (committed 420c22a). Play-tests 3–5 are in and verified, not committed. Play-test 5 stages 1–3 are built: the keeper walks the factory, takes the controls at a real controls desk, the site has a door, grounds and a fence, a 20-minute day runs a night shift (20:00–04:00) with a cot, a sun, a moon and a hall clock, and each evening the lorry brings the night's orders as mail to a post terminal and takes the boxes a packing line has carried to the dock (docs/12 §23). The user play-tested stages 1–3 and approved them. Stage 4 is built: three arm lines in the hall wake one a night with M.'s notes, and the countryside past the fence (fields, a village with lit windows, a farm, a railway bridge, hills). Gate 07 still needs the teach pendant, save/load with migration, and the pacing simulation.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. Teach pendant front end (day 3, docs/12 §8, §12): record the claw poses just used, play them back, loop and set the speed, on today's `TeachState`. It arrives on night 3 as a story item (a beat row plus a world change).
-2. Save/load (`URoboCellSaveGame`, versioned with migration), saved at each morning and on quit. Includes naming the badge and the arm on night 1. Extend the smoke bot to save, reload and continue.
-3. Headless 20-day pacing simulation with the Pilot (a slower "person" profile as well as the perfect pilot). It fails CI when a docs/12 §11 target drifts. Move the claw tunables into a DataAsset.
+1. A play-test of stage 4: the arm lines waking (night 1's first box, then nights 2 and 3) and the view past the fence by day and by night.
+2. Commit play-tests 3–5 once the user is happy with them.
+3. Gate 07's remaining items: the teach pendant (day 3), save/load with migration (naming the badge and the arm), the 20-day pacing simulation and the claw tunables in data.
 
 ## Phase 1 build attempt
 
@@ -186,3 +186,77 @@ The user's scroll-wheel step idea is parked in BACKLOG. Details are in reviews/G
   - The smoke world check plays night 1 to its receipt and opens night 2 (`ROBOCELL_WORKSHOP_CHECK pass=1 ... night1=1 ... night2=1`).
   - 10 review shots were inspected (GATE-07.md). The fixes they led to: sRGB ink, the notes' band and size, the ritual framing, the stale message line, and no grip readout outside the shift.
 - **Not done:** the teach pendant, save/load, naming, the 20-day pacing simulation, claw tunables in data, the radio, and hall lights waking up (BACKLOG). Nothing is committed.
+
+## Phase 7: play-test 3 · 2026-11-25
+- **Feedback:** the night was glaring and over-saturated, the bench should not be white, and nothing was solid. A screenshot also showed the claw held by a safety stop.
+- **Causes:**
+  - The work lamp was aimed at the roof (SpawnActor composes the spotlight's own -90 pitch). The glare came from the hall practical over the cell, about 23 lux on a light bench against the Day theme's 4.
+  - Classic keys (I/J/K/L, O, Z) still worked in claw mode and walked the operator into the stop zone.
+  - Core had no contacts in claw mode.
+- **Built:**
+  - The night look for Order No. 1: walnut bench, the lamp at 75 cd aimed down, the cell practical off, hall at 0.35×, two cool fills, a clip light on the order board, linear ink.
+  - Claw mode passes only camera, zoom and Lab keys; no patrol, no operator figure or zone rings in the game.
+  - `game/Contact.h` in Core: solid toys, box, table and claw; squared-up grips; toys that slide off or stack; a jittered hopper grid. `half_length` added to the toy data.
+  - The pilot routes round the arm's base and uses free box corners.
+- **Evidence:**
+  - `Tools/ci_local.ps1` exited 0 with 33/33 tests (Saved/Automation/b9c8cc71-4125-4420-8910-856f3246f5c3).
+  - The new `RoboCell.Core.Game.Contact` test runs a whole night of the pilot with no step where a toy is inside another or the claw is inside anything.
+  - The pilot plays nights 1–3 in 505.7 s (18 orders, 0 slips, 0 drops). The smoke workshop check passes (night 1: 5 orders, earned 24, power 2).
+  - All eight GATE-07 shots re-taken and inspected.
+- **Not done:** as before (teach pendant, save/load, naming, pacing simulation, claw tunables in data), plus the BACKLOG items on duck and bear solids and the base dead zone.
+
+## Phase 7: play-test 4 · 2026-11-25
+- **Feedback:** which way WASD moves was unclear; orbiting needed long drags; no way to pan; no way to tell from the side whether the toy is over the box. The user also said Codex has retired: Claude is the only agent on the project now.
+- **Built:**
+  - W/A/S/D fixed to the bench (W away from the side home view, D toward the hopper), with the letters drawn on the bench around the claw.
+  - Pixel-based orbit (0.35°/px), middle-drag or Ctrl + right-drag to pan, Home to reset the view.
+  - A drop guide while holding: plumb line, landing outline, box rim; green over the box, amber elsewhere. Core `overOrderBox` and `landingSpot`.
+- **Evidence:** `Tools/ci_local.ps1` exited 0 with 33/33 tests (Saved/Automation/fabab843-2f3b-475f-9f53-8f8c51988fa8). Game_Night1, Game_Hover, Game_Carry and the new Game_Drop shots inspected. Mouse orbit and pan speeds need the next play-test.
+
+## Phase 7: play-test 5, stage 1 · 2026-11-26
+- **Feedback:** the overhead view was blocked by something moving; the user could not walk around; the controls were "a cuboid on a cuboid" and should be where they take over while the keeper acts; HUD letters were blurry. They also asked for a 20-minute clock with shift targets and free time, sleeping, an evening lorry with mail that becomes tasks, conveyors, fake arm lines, sky, scenery and a boundary (stages 2–4, docs/12 §23).
+- **Built:**
+  - The crane is parked until day 6 (it swept over the cell); the overhead camera sits below it with fixed ortho planes.
+  - Crisp HUD text (Roboto at its pixel size, scaled by window height); board notes on a card.
+  - The keeper: a third-person UE5 mannequin (`Tools/characters.ps1` copies 48 engine template assets; `ci_local.ps1` runs it), khaki overalls, a shoulder lantern; walk, run, jump, mouse look, camera distance. Hidden collision copies of the props on their own actor.
+  - The controls desk replaces the pendant (factory_layout `controls_desk`): E takes the controls, Tab or Esc steps away. The joystick, grip light and stack light follow the claw (`HoldMotion` with a turn; `*Lit` movers start dark); a world-space Slate screen shows the night, order, needs and claw state.
+  - The site: staff door, grounds, lamp posts and yard and door lights at about a lux, a fence round the site, the lorry's gate closed to the keeper.
+  - HUD labels hide behind walls; the claw panel is wider; the E prompt clears the message line.
+  - `create_factory.py` now moves reused site lights to their new positions.
+- **Evidence:**
+  - `Tools/ci_local.ps1` exited 0 with 33/33 tests (Saved/Automation/55695334-4c79-4142-82a7-819c97b15e07). Layout validator: 1643 props, 0 findings.
+  - New smoke check: `ROBOCELL_KEEPER_CHECK pass=1 body=1 solids=752 wall=-1351 door=-1958 fence=-2642 gate=3992 bench=-263 desk=-283 reach=1 desk_view=1 walk_view=1`. Replay (e89705dab8b47f81), Chaos (3/3/3), factory and workshop checks unchanged.
+  - All 14 GATE-07 shots re-taken on the final build; Game_Walk, Game_Desk, Game_Console, Game_Outside, Game_Top, Game_Night1 and Game_Dock inspected (GATE-07.md). After CI the dock-side yard lights moved off the wall (lighting only; validator 0 findings, factory rebuilt, Game_Dock re-taken).
+- **Not done:** stages 2–4 (clock, lorry and mail, scenery), and Gate 07's teach pendant, save/load, pacing simulation and claw tunables in data. Nothing is committed.
+
+## Phase 7: play-test 5, stage 2 (the clock) · 2026-11-26
+- **The user chose:** a night shift (the story stays a night keeper's) and a receipt on time whatever was packed.
+- **Built:**
+  - Core clock: `ClockPlan` in the game data (20 real minutes a day; wake 18:30; shift 20:00–04:00; sun 06:00–18:00), `DayCycle::minutes`, stepped and hashed. The shift starts by itself at 20:00 or earlier from the desk, ends at 04:00 with the receipt, and a night you stay up through rolls into the next at 18:30.
+  - The cot by the west wall: E after the shift sleeps (fade out, wake at 18:30 beside it); before or during the shift it says when. An invisible blocker keeps the keeper off it.
+  - `ARoboCellSky`: a sun on the clock, the tuned moon, fills and fog blended by daylight; a dark navy night fog. `-SkyAt=<hour>` pins the shown hour for shots.
+  - The time on the HUD (with the shift's hours under the ticket), on the desk screen and on a hall clock with turning hands.
+  - The keeper steps up 30 cm (was 40).
+- **Evidence:**
+  - `Tools/ci_local.ps1` exited 0 with 33/33 tests (Saved/Automation/24889356-dd9b-4661-aaa5-6e7263a4cf48); the Day test covers the clock, the GameData test the clock data.
+  - `ROBOCELL_KEEPER_CHECK pass=1 ... cot=-1860 cot_z=-123 ... rest=1`; `ROBOCELL_WORKSHOP_CHECK pass=1 ... steps=12066`; replay hash unchanged (e89705dab8b47f81).
+  - 18 GATE-07 shots taken; Game_Clock, Game_Noon, Game_Dusk, Game_Cot, Game_Night1 and Game_Dock inspected. After CI, data only (night fog colour, cot lamp, two shot framings; validator and factory rebuild re-run).
+- **Not done:** stages 3–4, and Gate 07's teach pendant, save/load, pacing simulation and claw tunables in data. How the 20-minute day and the 75 seconds before the shift feel needs a play-test. Nothing is committed.
+
+## Phase 7: play-test 5, stage 3 (the lorry and the mail) · 2026-11-26
+- **Built:**
+  - Core: tonight's orders written at waking and delivered in the post with M.'s night notes; the lorry at 19:00 (the mail) and 19:20 (it takes the dock's boxes); reading at the terminal (`ECellAction::ReadMail`) makes tasks and pins notes; the desk starts the shift early only once the post is read; 20:00 opens anything unread. Hashed; the pilot reads the post.
+  - `ARoboCellDock`: the lorry's drive through the gate and round to the dock from the clock, the sliding gate, the two-panel dock door, boxes on two belts between the bench and the dock, the post terminal's screen.
+  - Layout: belts, a box folder, the post terminal, the cell fence's belt gap, the gate leaf, the road, the lorry around its centre, a dock door that closes. HUD: the letter reader, the POST label, tonight's list before the shift, the desk screen's evening states.
+  - Story text: the listing, the first-coin note and night 3's driver note match the lorry.
+- **Evidence:** `Tools/ci_local.ps1` exited 0 with 34/34 tests (Saved/Automation/52c0016b-85d8-4ce1-b5a1-07886645ab34); `ROBOCELL_WORKSHOP_CHECK pass=1 ... letters=6 dock=5 cartons=5 lorry=1 night2=1 shipped=5`; `ROBOCELL_KEEPER_CHECK pass=1 ... bench=-263 ... belt=-209 post=1728 ... mail=1`; replay hash unchanged (e89705dab8b47f81), Chaos 3/3/3, factory check 1616 instances; validator 1776 props, 0 findings. Found on the way: collision copies of moving props were made before the exterior sublevel had built its movers, so they stayed at the rest pose (the lorry's, authored about its centre, sat under the bench); movers are now made on first use. After CI, the ticket's lorry line was shortened and the Game_Post framing changed; Game_Lorry, Game_Post, Game_Mail, Game_Belt and Game_Dock taken and inspected.
+- **Not done:** stage 4, and Gate 07's teach pendant, save/load, pacing simulation and claw tunables in data. The evening routine's timing and the lorry's drive need a play-test. Nothing is committed.
+
+## Phase 7: play-test 5, stage 4 (the rest of the factory) · 2026-11-26
+- **Play-test of stages 1–3 (the user):** the evening is long enough to walk to the post, the lorry is "more than fine", the box swap is "amazing", the colours are good. Go-ahead for the next stages.
+- **Built:**
+  - Three arm lines (blocks, balls, a stacker) with `ARoboCellLines`: IK arms, indexing belts, toys painted and stamped, a pallet stack, lamps and stack lights. Each wakes with a note from M. (`note_first_coin`, new `note_west_line`, `note_stacker`; world changes `line_east`, `line_west`, `line_south`) and runs through the shift.
+  - The countryside past the fence (`out_*` props in the Exterior sublevel): fields, hedges, clumps of trees, a village with lit windows, a farm, a water tower, poles, a railway bridge over the lorry's road, hills.
+  - Tests: the lines' waking in `RoboCell.Core.Game.Day`, the new notes in the playthrough, new `RoboCell.Sim.ArmLines`; the workshop check counts the arms and the awake line.
+- **Evidence:** `Tools/ci_local.ps1` exited 0: 35 tests, 34 succeeded and 1 succeeded with a warning (an engine HTTP connectivity ping timing out during `RoboCell.Core.Game.Playthrough`, unrelated), 0 failed (Saved/Automation/fcc2bd67-af92-4d32-a2e1-8844c747a729); `ROBOCELL_WORKSHOP_CHECK pass=1 ... arms=8 awake=1 line_lamps=2 ... night2=1 shipped=5`; `ROBOCELL_KEEPER_CHECK pass=1` (unchanged legs); `ROBOCELL_FACTORY_CHECK pass=1 instances=2405`; replay hash unchanged (e89705dab8b47f81), Chaos 3/3/3; validator 2565 props, 0 findings. Game_LineEast, Game_LineWest, Game_Stacker, Game_Country, Game_Village, Game_Bridge and Game_Fields taken and inspected (the first countryside shots showed a wall of trees; thinned into clumps and retaken).
+- **Not done:** Gate 07's teach pendant, save/load, pacing simulation and claw tunables in data. Stage 4 needs a play-test. Nothing is committed.

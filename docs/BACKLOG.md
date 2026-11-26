@@ -27,3 +27,6 @@
 - The evening truck drives in the dark at night; a tail-light or dock lamp would make it readable from the cell.
 - Story text uses FText in DataAssets (gatherable for localisation); real String Tables if the localisation pass needs them.
 - Program 001 ghost runs on real time and plays the same opening every launch; per-act lengths come with the story-beat table.
+- Duck and bear solids (day 4, day 10): Core heights (.30, .42) are lower than the meshes (about .35, .48), the bear's arms reach past its half width, and the duck (half length .22) is longer than the hopper grid's gap, so open fingers may land on a neighbour. Check with the pacing simulation before those days are playable.
+- The claw cannot pass within minReach of the arm's base; pushed straight at it, it pins and slides slowly round. The pilot routes round; a person might like the claw to slide round the base by itself.
+- Lighting for other themes in the game (Day, Rain) has not been tuned; only Night is played.

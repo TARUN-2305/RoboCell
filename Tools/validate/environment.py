@@ -20,7 +20,7 @@ CONTACT_CM = 1.0      # gaps up to this count as touching (a weld, a bolt, a bra
 PLANE_CM = 0.05       # same-facing faces closer than this share a depth-buffer plane
 OVERLAP_CM2 = 1.0     # ignore face overlaps smaller than this
 SIGN_CM = 3.0         # a sign's text may float this far in front of its board
-GROUND = {"hall_slab", "yard", "verge"}
+GROUND = {"hall_slab", "yard", "verge", "grounds", "out_land"}
 UNSUPPORTED_BY_DESIGN = {"Rain"}   # rain streaks are particles
 
 

@@ -7,6 +7,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).parent))
 from factory_layout import CAMERAS, COLORS, MOTIONS, recipe
+import factory_layout
 
 ROOT = "/Game/RoboCell"
 DATA = ROOT + "/Data/Environment"
@@ -91,7 +92,9 @@ def make_materials():
         "M_EmissiveStrip":master("M_EmissiveStrip",0,emissive=True),"M_Cardboard":master("M_Cardboard",.95),
         "M_Screen":master("M_Screen",0,emissive=True)}
     groups={"concrete":"M_Concrete","seam":"M_Concrete","rubber":"M_Rubber","glass":"M_Glass","pane":"M_Glass",
-            "lamp":"M_EmissiveStrip","screen":"M_Screen","wood":"M_Cardboard","carton":"M_Cardboard","kraft":"M_Cardboard"}
+            "lamp":"M_EmissiveStrip","screen":"M_Screen","wood":"M_Cardboard","carton":"M_Cardboard","kraft":"M_Cardboard",
+            "go":"M_EmissiveStrip","caution":"M_EmissiveStrip","display":"M_Screen","window":"M_EmissiveStrip",
+            **{k:"M_Concrete" for k in ("meadow","meadow_dark","field","crop","foliage","pine","bark","hill","range","brick","tile")}}
     result={}
     for name,rgb in COLORS.items():
         inst=asset("MI_"+name,MAT,unreal.MaterialInstanceConstant,unreal.MaterialInstanceConstantFactoryNew())
@@ -160,6 +163,9 @@ for name,pitch,intensity,fog,rgb,fill,fill_rgb,practical in [
     for k,v in dict(sun_pitch=pitch,sun_intensity=intensity,sun_color=linear(rgb),fog_density=fog,rain=name=="Rain",
                     fill_intensity=fill,fill_color=linear(fill_rgb),practical_scale=practical).items():
         theme.set_editor_property(k,v)
+    # Fog adds its colour over distance whatever the light, so at night the default pale blue read as a glowing sky
+    # (play-test 5, Game_Dock). The night's fog is a dark navy; Day and Rain keep the default.
+    if name=="Night": theme.set_editor_property("fog_color",unreal.LinearColor(.022,.03,.05,1))
     themes[name]=save(theme)
 views={}
 for name,(eye,target) in CAMERAS.items():
@@ -169,7 +175,7 @@ for name,(eye,target) in CAMERAS.items():
 layouts={group:data("DA_Factory_"+group,unreal.EnvironmentLayoutAsset) for group in ("Campus","Hall","Cell","Exterior")}
 rows={group:[] for group in layouts}
 for (prop,mat,mesh,motion),poses in batches.items():
-    group="Exterior" if motion=="Truck" or prop in ("yard","verge","skyline","light_mast","yard_light") else "Cell" if prop.startswith(("cell_","fence_","weld_","station_","robot_","joint_")) else "Hall"
+    group="Exterior" if motion in ("Truck","Gate") or prop in ("yard","verge","road","road_line","skyline","light_mast","yard_light","grounds","boundary_post","boundary_rail","gate_post","door_step","lamp_post","lamp_head","lamp_glow") or prop.startswith("out_") else "Cell" if prop.startswith(("cell_","fence_","weld_","station_","robot_","joint_")) else "Hall"
     row=unreal.FactoryBatch()
     for key,val in dict(prop_id=prop,material=materials[mat],mesh=assets.load_asset("/Engine/BasicShapes/"+mesh),
                         motion=motion or "None",instances=[transform(pos,rot,size) for pos,size,rot in poses]).items():
@@ -212,6 +218,16 @@ for i,(x,y,z) in enumerate(((0,-120,290),(-950,600,350),(1150,-580,390),(1630,12
     comp.set_editor_property("intensity",38)
     comp.set_editor_property("attenuation_radius",1050)
     comp.set_editor_property("cast_shadows",False)
+for i,(x,y,z,candelas,radius) in enumerate(factory_layout.site_lights()):
+    light=actor(unreal.PointLight,"Site lamp "+str(i),(x,y,z))
+    light.set_actor_location(unreal.Vector(x,y,z),False,False)   # actor() reuses a lamp by label; move it too
+    comp=light.get_component_by_class(unreal.PointLightComponent)
+    comp.set_editor_property("mobility",unreal.ComponentMobility.MOVABLE)
+    comp.set_editor_property("intensity_units",unreal.LightUnits.CANDELAS)
+    comp.set_editor_property("intensity",candelas)
+    comp.set_editor_property("attenuation_radius",radius)
+    comp.set_editor_property("light_color",unreal.Color(r=255,g=214,b=160,a=255))
+    comp.set_editor_property("cast_shadows",False)
 if not levels.save_current_level(): raise RuntimeError("SL_Lighting")
 open_map("SL_Gameplay")
 actor(unreal.PlayerStart,"Cell entrance",(-500,-320,0))
@@ -224,6 +240,18 @@ def collision_box(label,pos,size,rotation=(0,0,0)):
 collision_box("Hall walkable floor",(0,0,-135),(4000,2800,20))
 collision_box("Office upper floor",(-1000,1020,156),(700,490,20))
 collision_box("Office ramp",(-1582,815,13),(548,150,12),(31.6,0,0))
+# The site boundary (play-test 5): invisible walls along the fence. The lorry is a mover without collision, so it alone
+# drives through the east gate.
+west,east,north=factory_layout.SITE
+for label,pos,size in [("Boundary south",((west+east)/2,-north,175),(east-west+80,40,600)),
+                       ("Boundary north",((west+east)/2,north,175),(east-west+80,40,600)),
+                       ("Boundary west",(west,0,175),(40,2*north+80,600)),
+                       ("Boundary east and gate",(east,0,175),(40,2*north+80,600))]:
+    collision_box(label,pos,size)
+# The keeper's cot (play-test 5, stage 2): a walking capsule rides up over a low edge like the cot's 34 cm frame, so an
+# invisible blocker stands round it.
+cot_x,cot_y=factory_layout.COT
+collision_box("Cot blocker",(cot_x,cot_y,factory_layout.FLOOR+60),(84,199,120))
 for i,(lo,hi) in enumerate(obstacles):
     collision_box("Factory obstacle "+str(i),tuple((a+b)/2 for a,b in zip(lo,hi)),tuple(b-a for a,b in zip(lo,hi)))
 if not levels.save_current_level(): raise RuntimeError("SL_Gameplay")

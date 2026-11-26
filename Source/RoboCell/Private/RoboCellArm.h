@@ -99,9 +99,16 @@ private:
     void RefreshDay(const RoboCell::App& State);
     UPROPERTY() TArray<TObjectPtr<ARoboCellFixture>> Notes;
     UPROPERTY() TObjectPtr<class ASpotLight> WorkLamp;
+    UPROPERTY() TObjectPtr<class ASpotLight> BoardLamp;   // clip light over the order board (factory only)
     unsigned NoteSerial=~0u;
     float GhostClock=-1;
     bool GhostArmed=false;   // re-armed every morning
     int GhostDay=0;
     float GhostStart[RoboCell::J_COUNT]{};
+    FRotator DeskStick=FRotator::ZeroRotator;   // the controls desk's joystick, eased toward the claw stick
+    // The controls desk's screen (factory only): the night, the order and what the claw is doing, in world space.
+    UPROPERTY() TObjectPtr<class UWidgetComponent> DeskScreen;
+    TArray<TSharedPtr<class STextBlock>> ScreenLines;
+    void BuildDeskScreen();
+    void RefreshDeskScreen(const RoboCell::App& State);
 };

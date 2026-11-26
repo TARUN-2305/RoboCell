@@ -27,6 +27,7 @@ bool FRoboCellGameData::RunTest(const FString&) {
         Same(Toy+TEXT(" centre tolerance"),A.centreTolerance,B.centreTolerance);
         Same(Toy+TEXT(" yaw period"),A.yawPeriod,B.yawPeriod); Same(Toy+TEXT(" yaw tolerance"),A.yawTolerance,B.yawTolerance);
         Same(Toy+TEXT(" coins"),A.coins,B.coins); Same(Toy+TEXT(" first day"),A.fromDay,B.fromDay);
+        Same(Toy+TEXT(" half length"),A.halfLength,B.halfLength);
     }
     for (int T=0;T<TOOL_KINDS;++T) {
         const ToolSpec &A=Built.catalog.tools[T], &B=Core.catalog.tools[T];
@@ -49,6 +50,14 @@ bool FRoboCellGameData::RunTest(const FString&) {
     Same(TEXT("Hopper toys"),Built.hopperToys,Core.hopperToys); Same(TEXT("Shops"),Built.shops,Core.shops);
     Same(TEXT("Electricity rate"),Built.electricityPerUnit,Core.electricityPerUnit);
     Same(TEXT("Electricity share"),Built.electricityShare,Core.electricityShare);
+    Same(TEXT("Day length"),Built.clock.dayRealMinutes,Core.clock.dayRealMinutes);
+    Same(TEXT("Wake"),Built.clock.wake,Core.clock.wake);
+    Same(TEXT("Shift start"),Built.clock.shiftStart,Core.clock.shiftStart);
+    Same(TEXT("Shift end"),Built.clock.shiftEnd,Core.clock.shiftEnd);
+    Same(TEXT("Sunrise"),Built.clock.sunrise,Core.clock.sunrise);
+    Same(TEXT("Sunset"),Built.clock.sunset,Core.clock.sunset);
+    Same(TEXT("Lorry"),Built.clock.lorry,Core.clock.lorry);
+    Same(TEXT("Lorry wait"),Built.clock.lorryWait,Core.clock.lorryWait);
     if (TestEqual(TEXT("Day rows match defaultGameData()"),int(Built.days.size()),int(Core.days.size())))
         for (size_t I=0;I<Core.days.size();++I) {
             const FString Day=FString::Printf(TEXT("Day %d"),Core.days[I].day);

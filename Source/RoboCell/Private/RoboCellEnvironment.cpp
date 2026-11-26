@@ -41,14 +41,8 @@ void ARoboCellEnvironment::BeginPlay() {
         }
         USceneComponent* Parent=GetRootComponent();
         if (!Batch.Motion.IsNone()) {
-            auto& Mover=Movers.FindOrAdd(Batch.Motion);
-            if (!Mover) {
-                Mover=NewObject<USceneComponent>(this);
-                AddInstanceComponent(Mover);
-                Mover->SetupAttachment(Parent);
-                Mover->RegisterComponent();
-            }
-            Parent=Mover;
+            Parent=MoverFor(Batch.Motion);
+            if (Batch.Motion.ToString().EndsWith(TEXT("Lit")) && !Holds.Contains(Batch.Motion)) Holds.Add(Batch.Motion,FHold{0,false});
         }
         auto* Group=NewObject<UInstancedStaticMeshComponent>(this);
         AddInstanceComponent(Group);
@@ -67,6 +61,8 @@ void ARoboCellEnvironment::BeginPlay() {
         Group->AddInstances(Instances,false,false,false);
         InstanceCount+=Batch.Instances.Num();
     }
+    for (const auto& Hold:Holds)   // the lamps start dark, with every batch under them
+        if (const auto* Mover=Movers.Find(Hold.Key)) (*Mover)->SetVisibility(Hold.Value.bVisible,true);
     Tags.AddUnique(TEXT("RoboCell.Obstacle"));
     for (const auto& Box:Layout->Obstacles) {
         auto* Shape=NewObject<UBoxComponent>(this);
@@ -98,9 +94,9 @@ void ARoboCellEnvironment::Tick(float Dt) {
     for (const auto& Entry:Movers) {
         const auto* Motion=Layout->Motions.Find(Entry.Key);
         if (!Motion) continue;
-        if (const auto* Hold=Holds.Find(Entry.Key)) {
-            Entry.Value->SetRelativeLocationAndRotation(Motion->Pivot+Motion->Travel*Hold->Key,FRotator::ZeroRotator);
-            if (Entry.Value->IsVisible()!=Hold->Value) Entry.Value->SetVisibility(Hold->Value,true);
+        if (const FHold* Hold=Holds.Find(Entry.Key)) {
+            Entry.Value->SetRelativeLocationAndRotation(Motion->Pivot+Motion->Travel*Hold->Phase+Hold->Offset,Hold->Turn);
+            if (Entry.Value->IsVisible()!=Hold->bVisible) Entry.Value->SetVisibility(Hold->bVisible,true);
             continue;
         }
         FVector Position=Motion->Pivot+Motion->Travel*FMath::Sin(Seconds*Motion->Frequency);
@@ -111,6 +107,64 @@ void ARoboCellEnvironment::Tick(float Dt) {
     }
 }
 
-void ARoboCellEnvironment::HoldMotion(FName Motion,float Phase,bool bVisible) {
-    if (Movers.Contains(Motion)) Holds.Add(Motion,TPair<float,bool>(Phase,bVisible));
+int ARoboCellEnvironment::AddWalkSolids(AActor* Into) {
+    if (!Layout || !Into) return 0;
+    constexpr double Floor=-125, Reach=Floor+240;   // a 1.9 m keeper's head, plus a jump
+    int Added=0;
+    for (const auto& Batch:Layout->Batches) {
+        // The dock door's panels, the lorry and the gate are solid and move with their movers (play-test 5, stage 3).
+        const bool Door=Batch.Motion==TEXT("DockDoor") || Batch.Motion==TEXT("DockDoorLow") || Batch.Motion==TEXT("Truck") ||
+            Batch.Motion==TEXT("Gate");
+        if ((!Batch.Motion.IsNone() && !Door) || !Batch.Mesh || Batch.Instances.IsEmpty()) continue;
+        if (Layout->Swaps && Layout->Swaps->Hidden.Contains(Batch.PropId)) continue;
+        if (Batch.PropId.ToString().StartsWith(TEXT("out_"))) continue;   // the countryside is beyond the fence
+        TArray<FTransform> Solid;
+        for (const FTransform& Pose:Batch.Instances) {
+            const FBox Box=Batch.Mesh->GetBoundingBox().TransformBy(Pose);
+            // Floor paint and tape are walked over; anything above head height is never touched.
+            if (Box.GetSize().Z<2.5 || (Box.Min.Z+GetActorLocation().Z>Reach && !Door)) continue;
+            Solid.Add(Pose);
+        }
+        if (Solid.IsEmpty()) continue;
+        auto* Group=NewObject<UInstancedStaticMeshComponent>(Into);
+        Into->AddInstanceComponent(Group);
+        // A component cannot be set up under another actor's component before it registers (it stays where it is, at
+        // the origin: harmless for props authored in world space, wrong for the lorry, whose parts are local to its
+        // centre). Register it on the solids actor first, then attach it to the mover it rides on.
+        // The keeper can spawn before this environment's BeginPlay, so a mover is made here if it is not there yet.
+        USceneComponent* Parent=Door?MoverFor(Batch.Motion):GetRootComponent();
+        if (!Into->GetRootComponent()) {
+            auto* Root=NewObject<USceneComponent>(Into);
+            Into->SetRootComponent(Root);
+            Root->RegisterComponent();
+        }
+        Group->SetupAttachment(Into->GetRootComponent());
+        Group->SetStaticMesh(Batch.Mesh);
+        Group->SetCanEverAffectNavigation(false);
+        Group->SetCollisionProfileName(TEXT("BlockAll"));
+        Group->SetHiddenInGame(true);
+        Group->SetCastShadow(false);
+        Group->RegisterComponent();
+        Group->AddInstances(Solid,false,false,false);
+        Group->AttachToComponent(Parent,FAttachmentTransformRules::KeepRelativeTransform);
+        Added+=Solid.Num();
+    }
+    return Added;
+}
+
+USceneComponent* ARoboCellEnvironment::MoverFor(FName Motion) {
+    auto& Mover=Movers.FindOrAdd(Motion);
+    if (!Mover) {
+        Mover=NewObject<USceneComponent>(this);
+        AddInstanceComponent(Mover);
+        Mover->SetupAttachment(GetRootComponent());
+        Mover->RegisterComponent();
+        // Placed where it rests until Tick takes over.
+        if (const auto* Rest=Layout?Layout->Motions.Find(Motion):nullptr) Mover->SetRelativeLocation(Rest->Pivot);
+    }
+    return Mover;
+}
+
+void ARoboCellEnvironment::HoldMotion(FName Motion,float Phase,bool bVisible,const FRotator& Turn,const FVector& Offset) {
+    if (Movers.Contains(Motion)) Holds.Add(Motion,FHold{Phase,bVisible,Turn,Offset});
 }

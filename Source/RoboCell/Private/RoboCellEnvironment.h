@@ -90,9 +90,16 @@ public:
     UPROPERTY(Transient) TMap<FName,TObjectPtr<USceneComponent>> Movers;
     int32 InstanceCount=0;
     // Order No. 1 world changes (docs/12 §14): pin a mover at Pivot + Travel * Phase and show or hide it,
-    // instead of its ambient motion.
-    void HoldMotion(FName Motion,float Phase,bool bVisible);
+    // instead of its ambient motion, turned by Turn about its pivot (the controls desk's joystick). Movers named
+    // *Lit (the desk's lamps) stay hidden until held visible.
+    void HoldMotion(FName Motion,float Phase,bool bVisible,const FRotator& Turn=FRotator::ZeroRotator,const FVector& Offset=FVector::ZeroVector);
+    // Play-test 5: solid props for the walking keeper. Adds hidden, collision-only instanced copies of this layout's
+    // static props a person can reach (and the dock door, which rolls up with its mover) to `Into`, an actor without
+    // the RoboCell.Obstacle tag, so the arm's collision registry and the navmesh never see them. Returns instances added.
+    int AddWalkSolids(AActor* Into);
 private:
-    TMap<FName,TPair<float,bool>> Holds;
+    USceneComponent* MoverFor(FName Motion);   // the mover for a motion, made on first use
+    struct FHold { float Phase=0; bool bVisible=true; FRotator Turn=FRotator::ZeroRotator; FVector Offset=FVector::ZeroVector; };
+    TMap<FName,FHold> Holds;
     float Seconds=0;
 };

@@ -10,25 +10,46 @@ The Unreal project targets UE 5.8.4 on Win64. Install VS 2022 with the C++ game 
 
 The game in progress (design: [docs/12](docs/12_GAME_DESIGN.md)). Run `./Tools/play.ps1 -Game`. You are the night keeper at Meridian Works: one arm, a hopper of toys and an order box.
 
+You start on foot in the hall. Walk to the controls desk at the corner of the cell (its stack light and screen glow; a small CONTROLS label shows while it is in sight) and press **E** to take the controls. The desk's joystick, grip button and stack light follow what the claw does, and its screen shows the order. **Tab** or **Esc** steps away from the desk. Press **E** in front of the order board to read M.'s notes. The staff door in the south wall leads outside; a fence runs round the site.
+
+| Key (on foot) | Action |
+|---|---|
+| W/A/S/D (left stick) | Walk, relative to the camera |
+| Shift (left stick click) | Run |
+| Mouse (right stick) | Look |
+| Wheel | Camera distance |
+| Space (A) | Jump; close a card |
+| E (X) | Use the controls desk, read the board (A/D turn the notes), read the mail at the post terminal by the dock (A/D turn the letters), or sleep at the cot after the shift |
+
+**The clock.** A whole day takes 20 minutes of play; the time is in the top-left panel, on the desk's screen and on the clock on the hall's north wall. You wake at 18:30. The shift starts by itself at 20:00 (or earlier: Space at the desk) and ends at 04:00, with the night's target of boxes; if the clock runs out first, the receipt prints with what you packed. After the shift you are off duty: roam the factory, or sleep in the cot by the west wall (E), which takes you to 18:30 the next evening. Space on the receipt at the desk sleeps too. Stay up and the next night begins at 18:30 anyway. The sun rises at 06:00 and sets at 18:00.
+
+**The lorry and the mail.** At 19:00 each evening the lorry backs up to the dock with the night's post: an order letter from each shop and any notes from M. Read them at the post terminal beside the dock (E, then A/D): each order joins tonight's list and each note goes up on the board. The desk can start the shift early once the post is read; at 20:00 anything unread is opened for you. Packed boxes ride a belt to the dock and an empty box comes back on the other belt; the lorry takes the waiting boxes at its next visit.
+
+**The hall wakes up.** Three lines of arms stand dark in the hall: blocks east of the cell, balls in the west, a stacker in the south bay. Each wakes with a note from M. (the first on night 1's first box) and works through the shift with you. Outside the fence there are fields, a village with lit windows, a farm, a railway bridge and hills.
+
 Each night:
 1. **The morning ritual.** The lamp clicks on, the camera passes the order board (the child's letter and M.'s notes), then the old arm plays the start of Program 001. Press Space to skip it.
 2. **The shift.** Pack the night's boxes; the ticket says which box of the night you are on.
 3. **The evening receipt.** It shows boxes, stars, earnings and the arm's power bill, and some nights a page from the founder's notebook. Open the workbench (B) if you like, then press Space to start the next night.
 
-Balls arrive on night 2, along with V-jaws on the workbench. On night 3 the dock opens and the truck comes in the evening. Nothing earns while the game is closed, and nothing can be lost. Night progress is not saved yet: closing the game starts again at night 1.
+Toys, the box and the claw are solid: lower the open jaws off-centre and a finger rests on top of the toy, so lift, line up and lower again. Balls arrive on night 2, along with V-jaws on the workbench. On night 3 the dock opens and the truck comes in the evening. Nothing earns while the game is closed, and nothing can be lost. Night progress is not saved yet: closing the game starts again at night 1.
 
-| Key | Action |
+| Key (at the desk) | Action |
 |---|---|
-| W/A/S/D (left stick) | Move the claw, relative to the camera |
+| W/A/S/D (left stick) | Move the claw along the bench. In the home view (from the side: box on the left, hopper on the right) W is away from you, S toward you, A toward the box side, D toward the hopper side. Fixed to the bench, so orbiting never changes them; the letters are drawn on the bench around the claw |
 | Q / E (triggers) | Lower / raise |
 | R / F (shoulders) | Turn the jaws |
 | Space, G, left click (A) | Grip / release. Outside the shift: close a card, skip the ritual, start the next night |
 | Shift | Gentle: slow, careful moves (wobbly toys need it) |
 | B | Workbench: 1 buys rubber pads, 2 buys V-jaws (from night 2) |
 | T | Swap tool (once you own V-jaws) |
-| C / right-drag / wheel | Camera, orbit, zoom |
+| Right-drag / wheel | Orbit / zoom the camera |
+| Middle-drag (or Ctrl + right-drag) | Pan the camera over the bench |
+| Home | Back to the home view |
+| C | Camera: orbit, overhead, wrist |
+| Tab / Esc | Step away from the desk |
 
-The ring under the claw shows the grip you would get: green is secure, amber is wobbly, red slips. The top-right panel says why (centre, angle, tool). Pack the box to match the order ticket. Watch the board by the cell.
+While you hold a toy, a plumb line and an outline show where it would land; the box rim lights green, and the panel says "Over the box", when a drop now lands in the box. The ring under the claw shows the grip you would get: green is secure, amber is wobbly, red slips. The top-right panel says why (centre, angle, tool). Pack the box to match the order ticket. Watch the board by the cell.
 
 ## Play the Classic workcell
 

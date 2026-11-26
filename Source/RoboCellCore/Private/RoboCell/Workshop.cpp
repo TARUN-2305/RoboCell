@@ -1,6 +1,7 @@
 // Workshop.cpp - Order No. 1 grab prototype rules (docs/12 §6-§11). Deterministic: a seeded LCG
 // places toys and writes orders; grip and slip follow evaluateGrip() and the claw's own acceleration.
 #include "RoboCell/game/Workshop.h"
+#include "RoboCell/game/Contact.h"
 #include "RoboCell/Simulation.h"
 #include "RoboCell/Frames.h"
 #include <algorithm>
@@ -24,54 +25,108 @@ int randomKind(Workshop& w) {
 
 // The first order is always two blocks. After that an order holds minItems..maxItems toys of the kinds in stock,
 // and a toy that arrives today shows up in the day's first order.
-void writeOrder(Workshop& w) {
+Order writeOrder(Workshop& w, int number, bool firstTonight) {
     Order o;
-    o.number = w.order.number + 1;
+    o.number = number;
     const GameData& d = w.data;
     if (o.number == 1) o.need[int(ToyKind::Block)] = 2;
     else {
         const int span = std::max(0, d.maxItems - d.minItems);
         const int items = std::max(1, d.minItems) + int(nextRandom(w.rng) % uint32_t(span + 1));
         for (int i = 0; i < items; ++i) ++o.need[randomKind(w)];
-        if (w.cycle.ordersToday == 0)
+        if (firstTonight)
             for (int k = 0; k < TOY_KINDS; ++k)
                 if (w.cycle.day > 1 && d.catalog.toys[k].fromDay == w.cycle.day && !o.need[k]) o.need[k] = 1;
     }
     o.shop = int(nextRandom(w.rng) % uint32_t(std::max(1, d.shops)));
-    w.order = o;
+    return o;
 }
 
+bool hasFired(const Workshop& w, int beat) {
+    return std::find(w.story.fired.begin(), w.story.fired.end(), beat) != w.story.fired.end();
+}
+
+void fire(Workshop& w, int beat) {
+    if (hasFired(w, beat)) return;
+    w.story.fired.push_back(beat);
+    ++w.story.serial;
+}
+
+// M.'s notes for the start of a night come in the evening post (play-test 5, stage 3): they go up on the board when
+// read. Cards (read on arrival) and every other beat fire at once.
 void fireBeats(App& a, BeatWhen when) {
     auto& w = a.workshop;
     for (int i = 0; i < int(w.data.beats.size()); ++i) {
         const StoryBeat& b = w.data.beats[i];
         if (b.when != when || (b.day > 0 && b.day != w.cycle.day)) continue;
         if (when == BeatWhen::OrderPacked && b.count != w.cycle.ordersToday) continue;
-        if (std::find(w.story.fired.begin(), w.story.fired.end(), i) != w.story.fired.end()) continue;
-        w.story.fired.push_back(i);
-        ++w.story.serial;
+        if (hasFired(w, i)) continue;
+        if (when == BeatWhen::DayStart && b.kind == BeatKind::Note) w.post.letters.push_back({LetterKind::Note, i, false});
+        else fire(w, i);
     }
 }
 
-bool spotFree(const App& a, const Vec3& p, int ignore) {
-    for (size_t i = 0; i < a.parts.size(); ++i) {
-        const Part& q = a.parts[i];
-        if (int(i) == ignore || q.kind < 0 || q.state != PART_TABLE) continue;
-        const float dx = q.pos.x - p.x, dz = q.pos.z - p.z;
-        if (dx * dx + dz * dz < .38f * .38f) return false;
-    }
-    return true;
+void openLetter(Workshop& w, Letter& l) {
+    if (l.read) return;
+    l.read = true;
+    if (l.kind == LetterKind::Note) fire(w, l.ref);
 }
 
-Vec3 hopperSpot(App& a, int ignore) {
+// At the dock (ClockPlan::lorry): the mail is in. When it leaves, it takes every box waiting at the dock.
+void lorryArrives(App& a) {
     auto& w = a.workshop;
+    w.post.arrived = true;
+    if (w.cycle.phase == DayPhase::Morning && w.post.unread())
+        a.showMessage("The lorry is at the dock. Tonight's mail is at the terminal", 5);
+}
+
+void lorryLeaves(App& a) {
+    auto& w = a.workshop;
+    w.post.loaded = true;
+    if (w.dockBoxes && w.cycle.phase == DayPhase::Morning) {
+        char text[64];
+        std::snprintf(text, sizeof text, "The lorry has gone with %d box%s", w.dockBoxes, w.dockBoxes == 1 ? "" : "es");
+        a.showMessage(text, 4);
+    }
+    w.shipped += w.dockBoxes;
+    w.dockBoxes = 0;
+}
+
+// The hopper is a 3 x 5 grid of cells with a little jitter, so open fingers always fit between two neighbours
+// (play-test 2: toys overlapped and the claw went through them). A cell is free when its toy keeps 2.5 cm clear of
+// every resting toy; random spots are the fallback if every cell is taken.
+Vec3 hopperSpot(App& a, int index, int kind, float yaw) {
+    auto& w = a.workshop;
+    constexpr int COLS = 3, ROWS = 5;
+    const float cw = (w.hopperMax.x - w.hopperMin.x) / COLS, ch = (w.hopperMax.z - w.hopperMin.z) / ROWS;
+    Vec3 spots[COLS * ROWS];
+    int free[COLS * ROWS], n = 0;
+    for (int c = 0; c < COLS * ROWS; ++c) {
+        spots[c] = {w.hopperMin.x + cw * (float(c % COLS) + .5f) + (unitRandom(w.rng) - .5f) * .04f, 0,
+                    w.hopperMin.z + ch * (float(c / COLS) + .5f) + (unitRandom(w.rng) - .5f) * .04f};
+        if (toyFits(a, kind, spots[c], yaw, index, .05f)) free[n++] = c;
+    }
+    if (n) return spots[free[nextRandom(w.rng) % uint32_t(n)]];
     Vec3 p;
     for (int attempt = 0; attempt < 48; ++attempt) {
         p = {w.hopperMin.x + (w.hopperMax.x - w.hopperMin.x) * unitRandom(w.rng), 0,
              w.hopperMin.z + (w.hopperMax.z - w.hopperMin.z) * unitRandom(w.rng)};
-        if (spotFree(a, p, ignore)) break;
+        if (toyFits(a, kind, p, yaw, index, 0)) break;
     }
     return p;
+}
+
+// A toy the order does not need is set down in a free spot beside the box.
+Vec3 besideBox(const App& a, int index) {
+    const auto& w = a.workshop;
+    const Part& p = a.parts[index];
+    const Vec3 first{w.boxPos.x + w.boxHalf + .3f, 0, w.boxPos.z};
+    for (int row = 0; row < 3; ++row)
+        for (const float dz : {0.f, -.36f, .36f, -.72f, .72f}) {
+            const Vec3 spot{first.x + .36f * float(row), 0, first.z + dz};
+            if (toyFits(a, p.kind, spot, p.yaw, index, .02f)) return spot;
+        }
+    return first;
 }
 
 void placeToy(App& a, int index, ToyKind kind) {
@@ -82,8 +137,8 @@ void placeToy(App& a, int index, ToyKind kind) {
     p.colorIndex = int(nextRandom(w.rng) % 3);
     p.massKg = w.data.catalog.toy(kind).massKg;
     p.state = PART_TABLE;
-    p.pos = hopperSpot(a, index);
     p.yaw = std::floor(unitRandom(w.rng) * 360.f);
+    p.pos = hopperSpot(a, index, int(kind), p.yaw);
 }
 
 // Refill the given part slots so the table holds every toy the current order still needs.
@@ -112,10 +167,13 @@ void releaseHeld(App& a, bool slipped) {
     p.state = PART_FALLING;
     p.vy = 0;
     // Gravity is honest: a slipped toy that happens to be over the box still lands in it.
-    const bool inBox = std::fabs(p.pos.x - w.boxPos.x) <= w.boxHalf - .05f && std::fabs(p.pos.z - w.boxPos.z) <= w.boxHalf - .05f;
+    const bool inBox = overOrderBox(a, p.pos);
     p.slipped = !inBox;   // updateSimulation lands slipped toys on the table, the rest in the box
-    const bool overTable = std::fabs(p.pos.x) <= TABLE_HALF && std::fabs(p.pos.z) <= TABLE_HALF;
-    p.landY = inBox ? w.boxFloor : overTable ? 0.f : FLOOR_Y;
+    // Toys are solid (game/Contact.h): it falls inside the walls, slides off the edge of a toy, or stacks on top.
+    const Vec3 spot = settleSpot(a, index, inBox);
+    p.pos.x = spot.x;
+    p.pos.z = spot.z;
+    p.landY = restingHeight(a, index);
     if (!inBox) { w.order.dropped = true; ++w.drops; }
     if (slipped) { ++w.slips; w.lastSlip = SlipReason::TooFast; ++w.tagSerial; a.showMessage(slipReasonText(SlipReason::TooFast)); }
 }
@@ -126,6 +184,7 @@ void startDay(App& a) {
     auto& c = w.cycle;
     c.phase = DayPhase::Morning;
     c.phaseTime = 0;
+    c.minutes = 0;   // the keeper wakes
     c.ordersToday = 0;
     c.today = Receipt{};
     c.today.day = c.day;
@@ -138,11 +197,17 @@ void startDay(App& a) {
     a.claw.autoLift = false;
     a.arm.heldPart = -1;
     a.arm.theta[J_GRIPPER] = 1;
-    writeOrder(w);
+    // Tonight's orders are written now and come in the post with M.'s notes (play-test 5, stage 3).
+    w.post = Post{};
+    w.tonight.clear();
+    const int last = w.order.number, orders = std::max(1, dayPlan(w).orders);
+    for (int i = 0; i < orders; ++i) w.tonight.push_back(writeOrder(w, last + 1 + i, i == 0));
+    w.order = w.tonight.front();
     std::vector<int> all;
     for (int i = 0; i < int(a.parts.size()); ++i) { a.parts[i].state = PART_QUEUED; all.push_back(i); }
     stockHopper(a, all);
     fireBeats(a, BeatWhen::DayStart);
+    for (int i = 0; i < orders; ++i) w.post.letters.push_back({LetterKind::Order, i, false});
 }
 
 // Evening: the receipt prints. The bill follows how far the claw travelled and is capped at a share of the day's
@@ -159,7 +224,10 @@ void endDay(App& a) {
     c.phase = DayPhase::Evening;
     c.phaseTime = 0;
     char text[96];
-    std::snprintf(text, sizeof text, "Shift done: %d orders, +%d coins. The receipt is printing.", r.orders, r.net());
+    const int target = dayPlan(w).orders;
+    if (r.orders < target)   // the clock ran out (play-test 5: the receipt prints anyway, no penalty)
+        std::snprintf(text, sizeof text, "The shift is over: %d of %d boxes, +%d coins. The receipt is printing.", r.orders, target, r.net());
+    else std::snprintf(text, sizeof text, "Shift done: %d orders, +%d coins. The receipt is printing.", r.orders, r.net());
     a.showMessage(text, 5);
     fireBeats(a, BeatWhen::DayEnd);
 }
@@ -184,10 +252,12 @@ void completeOrder(App& a) {
     a.showMessage(text, 4);
     if (payout > 0) fireBeats(a, BeatWhen::FirstCoin);
     fireBeats(a, BeatWhen::OrderPacked);
+    // The full box rides the belt to the dock and waits there for the lorry; an empty one comes in.
+    ++w.dockBoxes;
     std::vector<int> recycled;
     for (size_t i = 0; i < a.parts.size(); ++i) if (a.parts[i].kind >= 0 && a.parts[i].packed) recycled.push_back(int(i));
-    if (c.ordersToday >= dayPlan(w).orders) { stockHopper(a, recycled); endDay(a); return; }
-    writeOrder(w);
+    if (c.ordersToday >= dayPlan(w).orders || c.ordersToday >= int(w.tonight.size())) { stockHopper(a, recycled); endDay(a); return; }
+    w.order = w.tonight[c.ordersToday];
     stockHopper(a, recycled);
 }
 } // namespace
@@ -201,6 +271,11 @@ Vec3 toyGraspPoint(const App& a, int index) {
 
 bool orderNeeds(const App& a, ToyKind k) { return a.workshop.order.have[int(k)] < a.workshop.order.need[int(k)]; }
 
+bool overOrderBox(const App& a, const Vec3& base) {
+    const auto& w = a.workshop;
+    return std::fabs(base.x - w.boxPos.x) <= w.boxHalf - .05f && std::fabs(base.z - w.boxPos.z) <= w.boxHalf - .05f;
+}
+
 GameData defaultGameData() {
     GameData d;
     d.days = {{1, 1, 5, 9}, {2, 1, 6, 9}, {3, 1, 7, 9}};
@@ -209,12 +284,14 @@ GameData defaultGameData() {
     d.beats = {
         {"listing", 1, W::DayStart, 0, K::Card, ""},
         {"note_lamp", 1, W::DayStart, 0, K::Note, ""},
-        {"note_first_coin", 0, W::FirstCoin, 0, K::Note, ""},
+        {"note_first_coin", 0, W::FirstCoin, 0, K::Note, "line_east"},
         {"page_grips", 1, W::DayEnd, 0, K::Page, ""},
         {"note_balls", 2, W::DayStart, 0, K::Note, ""},
+        {"note_west_line", 2, W::OrderPacked, 1, K::Note, "line_west"},
         {"note_tea", 2, W::OrderPacked, 3, K::Note, ""},
         {"page_round", 2, W::DayEnd, 0, K::Page, ""},
-        {"note_truck", 3, W::DayStart, 0, K::Note, "dock"},
+        {"note_truck", 3, W::DayStart, 0, K::Note, ""},
+        {"note_stacker", 3, W::OrderPacked, 1, K::Note, "line_south"},
         {"page_rhythm", 3, W::DayEnd, 0, K::Page, ""},
     };
     return d;
@@ -248,10 +325,39 @@ bool storyWorld(const Workshop& w, const std::string& world) {
 }
 
 void skipRitual(App& a) {
-    auto& c = a.workshop.cycle;
-    if (!a.workshop.enabled || c.phase != DayPhase::Morning) return;
+    auto& w = a.workshop;
+    auto& c = w.cycle;
+    if (!w.enabled || c.phase != DayPhase::Morning) return;
+    for (Letter& l : w.post.letters) openLetter(w, l);   // the desk prints whatever is still unread
     c.phase = DayPhase::Shift;
     c.phaseTime = 0;
+}
+
+bool startShift(App& a) {
+    auto& w = a.workshop;
+    if (!w.enabled || w.cycle.phase != DayPhase::Morning) return false;
+    char text[96];
+    if (!w.post.arrived) {
+        const float h = w.data.clock.lorry;
+        std::snprintf(text, sizeof text, "Tonight's orders come with the lorry at %02d:%02d", int(h), int(std::round((h - int(h)) * 60)) % 60);
+        a.showMessage(text, 3.5f);
+        return false;
+    }
+    if (const int unread = w.post.unread()) {
+        std::snprintf(text, sizeof text, "Read tonight's mail at the dock terminal first (%d unread)", unread);
+        a.showMessage(text, 3.5f);
+        return false;
+    }
+    skipRitual(a);
+    return true;
+}
+
+bool readLetter(App& a, int index) {
+    auto& w = a.workshop;
+    if (!w.enabled || !w.post.arrived || index < 0 || index >= int(w.post.letters.size()) || w.post.letters[index].read)
+        return false;
+    openLetter(w, w.post.letters[index]);
+    return true;
 }
 
 void nextDay(App& a) {
@@ -259,6 +365,12 @@ void nextDay(App& a) {
     if (!a.workshop.enabled || c.phase != DayPhase::Evening) return;
     ++c.day;
     startDay(a);
+}
+
+float clockHour(const Workshop& w) {
+    float h = w.data.clock.wake + w.cycle.minutes / 60.f;
+    while (h >= 24) h -= 24;
+    return h;
 }
 
 void startWorkshop(App& a) {
@@ -272,6 +384,9 @@ void startWorkshop(App& a) {
     w.lastSlip = SlipReason::None;
     w.lastGrip = GripResult{};
     w.order = Order{};
+    w.tonight.clear();
+    w.post = Post{};
+    w.dockBoxes = w.shipped = 0;
     w.cycle = DayCycle{};
     w.story = StoryState{};
     a.fsm = Behaviour();
@@ -281,8 +396,10 @@ void startWorkshop(App& a) {
     a.bins.clear();
     a.obstacles.clear();
     // Act I (docs/12 §15): nobody else is in the hall yet, so the extra safety kit (outer slow zone, light
-    // curtain, event log) is not installed; the basic stop zone still halts the arm if someone walks in.
+    // curtain, event log) is not installed and the operator does not patrol; the basic stop zone still halts the
+    // arm if someone walks in.
     a.guards.twoTier = a.guards.interlocks = a.guards.logging = false;
+    a.op.patrol = false;
     a.parts.assign(size_t(std::max(1, w.data.hopperToys)), Part{});
     auto& c = a.claw;
     c.enabled = true;
@@ -346,6 +463,9 @@ void clawStep(App& a, float dt) {
         if (r < 1e-4f) next = {c.minReach, next.y, 0};
         else { next.x *= c.minReach / r; next.z *= c.minReach / r; }
     }
+    // Fingers, palm, wrist and the held toy are solid: they slide along or come to rest on toys, the box and the table.
+    bool resting = false;
+    if (a.workshop.enabled) next = resolveClawMove(a, c.target, next, c.velocity, resting);
     // The tool flange turns continuously (like a real J6); keep the angle in [-180, 180).
     if (!a.arm.halted && working) c.roll = std::fmod(c.roll + float(c.rollInput) * c.rollSpeed * dt + 540.f, 360.f) - 180.f;
     float sol[J_COUNT];
@@ -397,10 +517,12 @@ void clawGrip(App& a) {
     w.lastGrip = g;
     // The jaws must straddle the toy: the fingertips sit below 80% of its height.
     if (toy < 0 || a.pose.tip.y > a.parts[toy].pos.y + specOf(a, a.parts[toy]).height * .8f) {
+        const bool perched = clawResting(a);   // a finger is sitting on top of a toy
         a.arm.theta[J_GRIPPER] = .15f;
         w.lastSlip = SlipReason::NothingThere;
         w.lastGrip = GripResult{};
-        a.showMessage(slipReasonText(SlipReason::NothingThere), 2);
+        a.showMessage(perched ? "The jaws are sitting on top of a toy. Lift, line them up, lower again"
+                              : slipReasonText(SlipReason::NothingThere), 2.5f);
         return;
     }
     ++w.grips;
@@ -413,19 +535,27 @@ void clawGrip(App& a) {
         w.lastSlip = g.reason;
         Vec3 away(p.pos.x - a.pose.tip.x, 0, p.pos.z - a.pose.tip.z);
         if (away.length() < 1e-3f) away = yawAxis(jawYaw(a) + 90);
-        p.pos += away.normalized() * .06f;
-        p.yaw += 15;
+        const Vec3 popped = p.pos + away.normalized() * .06f;
+        if (toyFits(a, p.kind, popped, p.yaw + 15, toy, 0)) { p.pos = popped; p.yaw += 15; }
         a.showMessage(g.reason == SlipReason::OffCentre ? std::string(slipReasonText(g.reason)) + " (hold Shift for fine moves)"
                                                          : std::string(slipReasonText(g.reason)), 2.5f);
         return;
     }
     p.state = PART_HELD;
+    // Closing jaws square the toy up and pull it to the middle between the fingers (play-test 2: twisted toys sat
+    // through the fingers). The grip keeps the quality it was rated at.
+    const Vec3 j = yawAxis(jawYaw(a));
+    const float along = (p.pos.x - a.pose.tip.x) * j.x + (p.pos.z - a.pose.tip.z) * j.z;
+    p.pos.x -= j.x * along;
+    p.pos.z -= j.z * along;
+    if (spec.yawPeriod > 0) p.yaw = jawYaw(a) + spec.yawPeriod * std::round((p.yaw - jawYaw(a)) / spec.yawPeriod);
     p.holdOffset = p.pos - a.pose.tip;
     p.gripLimit = g.transitLimit;
     p.gripYaw = p.yaw - jawYaw(a);
     a.arm.heldPart = toy;
-    // Fingers stop at the toy's surface: the visual chain opens 2.5..9 cm per side (theta 0..1).
-    a.arm.theta[J_GRIPPER] = clampf((spec.halfWidth * Frames{}.LegacyUnitToCm - 2.5f) / 6.5f, .05f, 1);
+    // The fingers close until their inner faces touch the toy.
+    const auto& c = a.claw;
+    a.arm.theta[J_GRIPPER] = clampf((spec.halfWidth + c.fingerHalf - c.fingerClosed) / c.fingerStroke, .05f, 1);
     w.lastSlip = SlipReason::None;
     a.claw.autoLift = true;
     a.showMessage(g.outcome == GripOutcome::Secure ? "Secure grip" :
@@ -467,9 +597,19 @@ bool cycleTool(App& a) {
 void workshopStep(App& a, float dt) {
     auto& w = a.workshop;
     if (!w.enabled) return;
-    w.cycle.phaseTime += dt;
-    if (w.cycle.phase == DayPhase::Morning && w.cycle.phaseTime >= dayPlan(w).ritualSeconds) skipRitual(a);
-    int rejected = 0;
+    // The clock (play-test 5): the shift starts and ends on time, and a night you stay up through rolls into the next.
+    auto& c = w.cycle;
+    const ClockPlan& clock = w.data.clock;
+    c.phaseTime += dt;
+    c.minutes += dt * clock.minutesPerSecond();
+    const float hours = c.minutes / 60.f;
+    // The lorry (play-test 5, stage 3): the mail at ClockPlan::lorry, then away with the dock's boxes.
+    const float lorry = clock.sinceWake(clock.lorry);
+    if (!w.post.arrived && hours >= lorry) lorryArrives(a);
+    if (w.post.arrived && !w.post.loaded && hours >= lorry + clock.lorryWait / 60.f) lorryLeaves(a);
+    if (c.phase == DayPhase::Morning && hours >= clock.sinceWake(clock.shiftStart)) skipRitual(a);
+    else if (c.phase == DayPhase::Shift && hours >= clock.sinceWake(clock.shiftEnd)) endDay(a);
+    else if (c.phase == DayPhase::Evening && hours >= 24) nextDay(a);   // stayed up: the next night begins
     for (size_t i = 0; i < a.parts.size(); ++i) {
         Part& p = a.parts[i];
         if (p.kind < 0 || p.state != PART_BIN || p.packed) continue;
@@ -482,11 +622,22 @@ void workshopStep(App& a, float dt) {
         } else {
             // Not on this order: set it down beside the box.
             p.state = PART_TABLE;
-            p.pos = {w.boxPos.x + w.boxHalf + .3f, 0, w.boxPos.z + .35f * float(rejected++ % 3 - 1)};
+            p.pos = besideBox(a, int(i));
             a.showMessage(std::string(w.data.catalog.toy(k).name) + " is not on this order", 2.5f);
         }
     }
     if (w.order.items() > 0 && w.order.packed() == w.order.items()) completeOrder(a);
+    // Toys rest on what is under them: one whose support was taken away falls onto the next thing down.
+    for (int i = 0; i < int(a.parts.size()); ++i) {
+        Part& p = a.parts[i];
+        if (p.kind < 0 || (p.state != PART_TABLE && p.state != PART_BIN)) continue;
+        const float rest = restingHeight(a, i);
+        if (p.pos.y <= rest + .005f) continue;
+        p.slipped = p.state == PART_TABLE;
+        p.state = PART_FALLING;
+        p.vy = 0;
+        p.landY = rest;
+    }
 }
 
 } // namespace RoboCell
