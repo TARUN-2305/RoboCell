@@ -44,6 +44,6 @@ private:
     TArray<FEmpty> Empties;    // empties on the infeed belt, the one nearest the bench first
     ARoboCellFixture* Incoming=nullptr;   // the empty being pushed onto the bench
     float SwapTime=-1;
-    int SeenOrders=-1, SeenDay=-1;
+    int SeenOrders=-1, SeenDay=-1, SeenResumes=-1;
     FLorryPose Lorry;
 };

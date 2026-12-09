@@ -85,3 +85,13 @@ NavigationData.h exposes `bForceRebuildOnLoad` as a config property. Setting it 
 - A rotated cube half sunk into a box makes a gable roof: rotate 45 degrees about the ridge's axis and size it (w+overhang)/sqrt(2).
 - Runtime arms can be posed with plain `UStaticMeshComponent`s placed in world space each tick (a link is a cube between two joints, `(To-From).Rotation()`); kit material instances load with `LoadObject<UMaterialInterface>("/Game/RoboCell/Environment/Materials/MI_x.MI_x")`.
 - In the workshop smoke run the pilot plays eight fixed steps a frame, so night 1's shift lasts a few real seconds: presentation timers in real time (a line unfolding over 2 s) may never finish there. The check tests the line's state, not its running.
+
+## Save and load (UE 5.8.4, 2026-11-27)
+- UBT's adaptive unity build compiles files that git reports as modified on their own and pastes the rest into unity blobs. After a commit, every file went back into blobs and file-local names in anonymous namespaces (`Cube`, `Turn`, `InY`) clashed, even with an engine header's parameter (CanvasItem.h's `InY`, error C4459). `bUseUnity = false` in a module's Build.cs ends it.
+- `FJsonObject::Values` in UE 5.8 does not iterate as a plain `TMap<FString,...>` pair with structured bindings into `FString`; reading known keys with `TryGetNumberField` is simpler.
+- Floats written with `%.9g` read back bit for bit through `FJsonSerializer` (a double), so a save written, loaded and written again is the same text.
+
+## Teach pendant and names (UE 5.8.4, 2026-12-09)
+- `APlayerController::InputKey(const FInputKeyParams&)` is deprecated and `final` in 5.8; override `InputKey(const FInputKeyEventArgs&)` (fields `Key`, `Event`) to take raw keys before Enhanced Input. Returning true without calling `Super` keeps the key from the input stack, which is how a naming card types without moving the keeper.
+- `FParse::Value(Cmd, TEXT("Names="), Out)` stops at a comma by default; pass `bShouldStopOnSeparator=false` for `-Names=Robin,Moth`.
+- `AHUD::DrawLine` takes screen pixels; this HUD's `Box`/`Write` take pixels divided by its `Ui` scale, so projected points are used as they are for lines and divided by `Ui` for labels.

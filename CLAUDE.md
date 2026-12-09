@@ -37,7 +37,8 @@ It is a training simulator, not a validated safety tool. That disclaimer must st
 - `./Tools/shots.ps1 [-Lab|-Motion|-Factory|-Game] [-Camera <mark>]`: real-RHI D3D11 review screenshots into `docs/reviews/GATE-0N/`
   (`-Game` → GATE-07 marks; `-Pilot=<steps>` or `-PilotTo=<night>:<Morning|Shift|Evening>` runs the scripted player to a
   moment, `-GhostAt=`/`-RitualAt=` pin the ghost and the morning ritual, `-ClockTo=<hour>` runs the night on to that time
-  with no inputs, `-ReadMail=<n>` opens the post on letter n, `-LinesRun` wakes and runs every arm line, `-ShowCards` keeps story
+  with no inputs, `-ReadMail=<n>` opens the post on letter n, `-LinesRun` wakes and runs every arm line, `-PilotTeach` lets the scripted player use the teach pendant and
+  `-PilotThen=<steps>` runs it on after `-PilotTo=`, `-Names=<badge>,<arm>` sets the names, `-ShowNaming=1|2` (with `-NameDraft=`) holds a naming card up, `-ShowCards` keeps story
   cards on screen, `-NoHud` hides the HUD, `-Walk=x,y,yaw[,pitch[,boom]]` stands the keeper on foot there instead of at the
   desk, `-Top` uses the overhead view, `-SkyAt=<hour>` pins the hour the sky, hall clock and HUD show; `-Extra` passes more flags, e.g. the lighting knobs `-LampCd=`, `-HallGlow=`,
   `-FillScale=`).
@@ -50,7 +51,7 @@ Single test or test group (no wrapper; the prefix matches like a filter):
 & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\RoboCell.uproject" -unattended -NullRHI -nosplash "-ExecCmds=Automation RunTests RoboCell.Core.Classic.IK" "-TestExit=Automation Test Queue Empty" "-ReportExportPath=$PWD\Saved\Automation\single"
 ```
 Test namespaces: `RoboCell.Core.Classic.*` (the 28 original legacy checks), `RoboCell.Core.Enhanced.*`,
-`RoboCell.Parity.*` (golden fixtures, mini-map counters), `RoboCell.Core.Game.*` (Order No. 1 grip model, workshop, day cycle, pilot playthrough of nights 1–3), and `RoboCell.Sim.*` (runtime/PIE, e.g.
+`RoboCell.Parity.*` (golden fixtures, mini-map counters), `RoboCell.Core.Game.*` (Order No. 1 grip model, workshop, day cycle, saves, the teach pendant, pilot playthrough of nights 1–3, and the 20-night pacing simulation; `-WritePacing` writes docs/pacing.md), and `RoboCell.Sim.*` (runtime/PIE, e.g.
 `RoboCell.Sim.WorkcellPIE` in the editor module). `-WriteFSM` makes the fault test regenerate `docs/fsm.md`.
 
 ## Architecture
@@ -95,7 +96,7 @@ grip-quality model (`Toys.h`), claw mode, hopper, orders, coins and upgrades (`W
 ritual → shift → evening receipt; beats fire on DayStart/FirstCoin/OrderPacked/DayEnd), the contact model (`Contact.h`:
 box and disc footprints for toys, the box, the table and the claw; the claw slides or rests, released toys slide off
 or stack), and a scripted player (`Pilot.h`). A 24-hour clock (`ClockPlan` in the game data, `DayCycle::minutes`) runs the night: wake 18:30, the shift
-20:00–04:00 by itself, sleep (NextPhase in the evening) to the next wake; `ARoboCellSky` lights the sky from it. The lorry (`ClockPlan::lorry`) brings the night's orders and M.'s notes as letters (`Workshop::post`, read with `ECellAction::ReadMail`), and takes the boxes waiting at the dock (`dockBoxes`); `ARoboCellDock` drives it, the gate, the dock door, the belts and the post terminal from Core. The hall's arm lines (`ARoboCellLines`) wake when a story beat's world change names them (`line_east`, `line_west`, `line_south`) and run through the shift; the countryside past the fence is `out_*` props. The pilot drives Core tests, the `-RoboCellWorkshopCheck` smoke run (night 1 to its receipt, then night 2)
+20:00–04:00 by itself, sleep (NextPhase in the evening) to the next wake; `ARoboCellSky` lights the sky from it. The lorry (`ClockPlan::lorry`) brings the night's orders and M.'s notes as letters (`Workshop::post`, read with `ECellAction::ReadMail`), and takes the boxes waiting at the dock (`dockBoxes`); `ARoboCellDock` drives it, the gate, the dock door, the belts and the post terminal from Core. The hall's arm lines (`ARoboCellLines`) wake when a story beat's world change names them (`line_east`, `line_west`, `line_south`) and run through the shift; the countryside past the fence is `out_*` props. The teach pendant (`game/Pendant.h`, night 3) records claw poses and plays them back through `ECellAction::Pendant`; the keeper names the badge and the arm (`ECellAction::Name`). The claw's feel is game data (`DA_Claw`). Saves (`game/Save.h`, versioned JSON by id, with migration) load at start through `ECellAction::LoadProgress` and are written by `URoboCellSimSubsystem` as progress changes, to `Saved/SaveGames/OrderNo1.json`; checks, shots and the pilot never touch it (`-SaveSlot=`, `-NoSave`, `-NewGame`). The pilot drives Core tests, the `-RoboCellWorkshopCheck` smoke run (night 1 to its receipt, then night 2)
 and review shots through the same commands a player sends (`ECellAction::Workshop/Claw/ClawGrip/Tool/Buy/NextPhase`).
 While claw mode is on, `Apply` refuses Classic motion actions. Toys are `Part`s with `kind >= 0` (−1 is the
 Sierpinski part, which stays in the Lab/Classic).

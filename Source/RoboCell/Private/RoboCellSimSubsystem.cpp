@@ -1,4 +1,8 @@
 #include "RoboCellSimSubsystem.h"
+#include "RoboCell/game/Save.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include <algorithm>
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
@@ -41,6 +45,48 @@ void URoboCellSimSubsystem::Tick(float Dt) {
     const int Steps=int(Remainder*60);
     Remainder-=Steps/60.0;
     Advance(Steps);
+    AutoSave();
+}
+void URoboCellSimSubsystem::Deinitialize() {
+    if (!SaveTo.IsEmpty() && WorldState.workshop.enabled) WriteSave(SaveTo);   // quitting keeps the night as it stands
+    Super::Deinitialize();
+}
+FString URoboCellSimSubsystem::SaveFile(const FString& Slot) {
+    return FPaths::ProjectSavedDir()/TEXT("SaveGames")/(Slot+TEXT(".json"));
+}
+void URoboCellSimSubsystem::EnableSaves(const FString& Path) {
+    SaveTo=Path;
+    SavedSignature.Reset();
+    AutoSave();
+}
+void URoboCellSimSubsystem::AutoSave() {
+    const auto& W=WorldState.workshop;
+    if (SaveTo.IsEmpty() || !W.enabled) return;
+    // What a keeper would mind losing: the night and its phase, boxes, coins, upgrades, the tool, the post, the notes, the
+    // dock, and the clock in half hours.
+    int Owned=0;
+    for (int U=0;U<int(RoboCell::Upgrade::Count);++U) Owned|=int(W.owned[U])<<U;
+    const FString Signature=FString::Printf(TEXT("%d.%d.%d.%d.%d.%d.%d.%d.%d.%d.%d.%d.%d.%d"),W.cycle.day,int(W.cycle.phase),
+        W.ordersDone,W.coins,Owned,W.padLevel,int(W.tool),W.post.unread(),int(W.post.arrived)+2*int(W.post.loaded),
+        int(W.story.fired.size()),W.dockBoxes,W.shipped,int(W.cycle.minutes/30),W.resumes)+
+        FString::Printf(TEXT(".%u.%s.%s"),W.pendant.serial,UTF8_TO_TCHAR(W.keeperName.c_str()),UTF8_TO_TCHAR(W.armName.c_str()));
+    if (Signature==SavedSignature) return;
+    if (WriteSave(SaveTo)) SavedSignature=Signature;
+}
+bool URoboCellSimSubsystem::WriteSave(const FString& Path) const {
+    const FString Text=UTF8_TO_TCHAR(RoboCell::saveGame(WorldState).c_str());
+    const FString Temp=Path+TEXT(".tmp");
+    IFileManager& Files=IFileManager::Get();
+    if (!FFileHelper::SaveStringToFile(Text,*Temp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) {
+        UE_LOG(LogTemp,Warning,TEXT("Could not write the save %s"),*Temp);
+        return false;
+    }
+    if (Files.FileExists(*Path)) Files.Copy(*(Path+TEXT(".bak")),*Path);
+    if (!Files.Move(*Path,*Temp,true,true)) {
+        UE_LOG(LogTemp,Warning,TEXT("Could not move the save into %s"),*Path);
+        return false;
+    }
+    return true;
 }
 void URoboCellSimSubsystem::RefreshObstacles() {
     auto& S=WorldState;
@@ -140,8 +186,22 @@ void URoboCellSimSubsystem::Apply(const FCellCommand& Cmd) {
         else if (S.workshop.cycle.phase==DayPhase::Evening) nextDay(S);
         break;
     case ECellAction::ReadMail: readLetter(S,Cmd.Value); break;   // the dock terminal (play-test 5, stage 3)
+    case ECellAction::LoadProgress: {   // Gate 07: a save, carried in the command so a replay loads the same one
+        std::string Error;
+        if (!S.workshop.enabled || !RoboCell::loadGame(S,TCHAR_TO_UTF8(*Cmd.Text),&Error)) {
+            UE_LOG(LogTemp,Warning,TEXT("The save could not be loaded: %s"),UTF8_TO_TCHAR(Error.c_str()));
+            S.showMessage(("The save could not be read (" + Error + "). Starting a new game").c_str(),6);
+        }
+        break;
+    }
     case ECellAction::Claw: setClawInput(S,Cmd.Target,(Cmd.Value&3)-1,(Cmd.Value&4)!=0); break;
-    case ECellAction::ClawGrip: clawGrip(S); break;
+    // The grip button while a program plays stops the program (the keeper always has the last word).
+    case ECellAction::ClawGrip:
+        if (S.workshop.pendant.playing) pendantStop(S,"You took the controls. The program stopped");
+        else clawGrip(S);
+        break;
+    case ECellAction::Pendant: pendantCommand(S,RoboCell::PendantOp(FMath::Clamp(Cmd.Value,0,int(RoboCell::PendantOp::Speed))),int(Cmd.Target.x)); break;
+    case ECellAction::Name: setName(S,Cmd.Value?RoboCell::NameKind::Arm:RoboCell::NameKind::Keeper,std::string(TCHAR_TO_UTF8(*Cmd.Text))); break;
     case ECellAction::Tool: cycleTool(S); break;
     case ECellAction::Buy: buyUpgrade(S,Upgrade(FMath::Clamp(Cmd.Value,0,int(Upgrade::Count)-1))); break;
     case ECellAction::Preset: {

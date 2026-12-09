@@ -22,6 +22,8 @@ class ARoboCellGameMode : public AGameModeBase {
 public:
     ARoboCellGameMode();
     virtual void StartPlay() override;
+private:
+    void ResumeOrderNo1(class URoboCellSimSubsystem& Sim);
 };
 UCLASS(Config=Game)
 class ARoboCellPlayerController : public APlayerController {
@@ -31,6 +33,7 @@ public:
     virtual void BeginPlay() override;
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float Dt) override;
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     bool Lighting=true, LabVisible=false, TwoSided=false, Stress=false, Stereo=false;
     int SelectedFault=1;
     int RenderMode=0, StressMode=0;
@@ -59,7 +62,11 @@ public:
     int BoardPage=0;
     bool ReadingMail=false;        // the night's post at the terminal by the dock (play-test 5, stage 3)
     int MailPage=0;
-    bool Reading() const { return ReadingBoard || ReadingMail; }
+    // Naming (docs/12 §21): 1 the badge (night 1, after the listing), 2 the arm (night 3, with the pendant). While a
+    // naming card is up the keyboard types into it.
+    int Naming=0;
+    FString NameDraft;
+    bool Reading() const { return ReadingBoard || ReadingMail || Naming!=0; }
     void ShowLetter(int Page);     // turn to a letter; an unread one is read (a task, or a note on the board)
     TArray<int> BoardNotes() const;   // fired note beats, oldest first
     float RitualAge() const;          // seconds since today's ritual started (-1 when none)
@@ -92,8 +99,13 @@ private:
     UPROPERTY(Config) float CotReachCm=170.f;
     UPROPERTY(Config) float PostReachCm=130.f;
     void ProcessStory();
+    void UpdateNaming();
+    void NameKey(const FKey& Key);
+    void ConfirmName(bool bKeepSuggestion);
+    bool bNamesAsked=true;   // false in a real game: scripted runs (checks, shots, the pilot) never ask
+    void PendantPress(RoboCell::PendantOp Op,int Value=0);
     bool RitualView(FVector& Eye,FRotator& Rotation) const;
-    int SeenBeats=0;
+    int SeenBeats=0, SeenResumes=0;
     void UpdateClaw();
     bool ClawPress(FName Action);
     bool StepWorkshopCheck();

@@ -662,7 +662,7 @@ bool FOrderNo1Playthrough::RunTest(const FString&) {
     TestEqual(TEXT("The arm never collided"), a.collisionCount, 0);
     TestTrue(TEXT("Careful play does not drop toys"), w.drops == 0);
     const char* expected[] = {"listing", "note_lamp", "note_first_coin", "page_grips", "note_balls", "note_west_line",
-                              "note_tea", "page_round", "note_truck", "note_stacker", "page_rhythm"};
+                              "note_tea", "page_round", "note_truck", "note_pendant", "note_stacker", "page_rhythm"};
     TestEqual(TEXT("Every Act I beat for nights 1-3 fired"), int(w.story.fired.size()), int(UE_ARRAY_COUNT(expected)));
     for (int i = 0; i < int(UE_ARRAY_COUNT(expected)) && i < int(w.story.fired.size()); ++i)
         TestEqual(TEXT("Beats fire in story order"), FString(UTF8_TO_TCHAR(w.data.beats[w.story.fired[i]].id.c_str())),

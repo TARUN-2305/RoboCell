@@ -155,6 +155,21 @@ void stockHopper(App& a, const std::vector<int>& slots) {
         --deficit[kind];
         placeToy(a, slot, ToyKind(kind));
     }
+    // Too few free slots (the last order used fewer toys than this one needs of a kind): toys this order has no use for
+    // are swapped for ones it needs. Found by the 20-night pacing simulation: an order for three ducks with two in the
+    // hopper could never be packed.
+    for (int k = 0; k < TOY_KINDS; ++k)
+        while (deficit[k] > 0) {
+            int swap = -1;
+            for (int i = 0; i < int(a.parts.size()) && swap < 0; ++i) {
+                const Part& p = a.parts[i];
+                if (p.kind >= 0 && p.kind != k && p.state == PART_TABLE && deficit[p.kind] < 0) swap = i;
+            }
+            if (swap < 0) break;
+            ++deficit[a.parts[swap].kind];
+            --deficit[k];
+            placeToy(a, swap, ToyKind(k));
+        }
 }
 
 void releaseHeld(App& a, bool slipped) {
@@ -197,6 +212,7 @@ void startDay(App& a) {
     a.claw.autoLift = false;
     a.arm.heldPart = -1;
     a.arm.theta[J_GRIPPER] = 1;
+    pendantStop(a);
     // Tonight's orders are written now and come in the post with M.'s notes (play-test 5, stage 3).
     w.post = Post{};
     w.tonight.clear();
@@ -221,6 +237,7 @@ void endDay(App& a) {
     const int bill = int(std::floor((a.claw.travel - c.travelAtStart) * w.data.electricityPerUnit));
     r.electricity = std::max(0, std::min({bill, int(std::floor(float(r.earned) * w.data.electricityShare)), w.coins}));
     w.coins -= r.electricity;
+    pendantStop(a);   // the program waits for the next shift
     c.phase = DayPhase::Evening;
     c.phaseTime = 0;
     char text[96];
@@ -291,14 +308,25 @@ GameData defaultGameData() {
         {"note_tea", 2, W::OrderPacked, 3, K::Note, ""},
         {"page_round", 2, W::DayEnd, 0, K::Page, ""},
         {"note_truck", 3, W::DayStart, 0, K::Note, ""},
+        {"note_pendant", 3, W::DayStart, 0, K::Note, "pendant"},
         {"note_stacker", 3, W::OrderPacked, 1, K::Note, "line_south"},
         {"page_rhythm", 3, W::DayEnd, 0, K::Page, ""},
+        {"note_loops", 4, W::DayStart, 0, K::Note, ""},
     };
     return d;
 }
 
+namespace {
+void applyClawPlan(ClawState& c, const ClawPlan& p) {
+    c.speed = p.speed; c.gentleSpeed = p.gentleSpeed; c.accel = p.accel; c.gentleAccel = p.gentleAccel; c.rollSpeed = p.rollSpeed;
+    c.minReach = p.minReach; c.maxReach = p.maxReach; c.minHeight = p.minHeight; c.maxHeight = p.maxHeight;
+    c.carryHeight = p.carryHeight; c.captureRadius = p.captureRadius;
+}
+}
+
 void configureGame(App& a, const GameData& data) {
     a.workshop.data = data;
+    applyClawPlan(a.claw, data.claw);
     auto& days = a.workshop.data.days;
     std::stable_sort(days.begin(), days.end(), [](const DayPlan& x, const DayPlan& y) { return x.day < y.day; });
 }
@@ -360,6 +388,21 @@ bool readLetter(App& a, int index) {
     return true;
 }
 
+void restartNight(App& a) { startDay(a); }
+
+void resumeNight(App& a) {
+    a.messageTime = 0;
+    a.claw.input = Vec3{};
+    a.claw.velocity = Vec3{};
+    a.claw.rollInput = 0;
+    a.claw.autoLift = false;
+    a.arm.heldPart = -1;
+    a.arm.theta[J_GRIPPER] = 1;
+    std::vector<int> all;
+    for (int i = 0; i < int(a.parts.size()); ++i) { a.parts[i].state = PART_QUEUED; all.push_back(i); }
+    stockHopper(a, all);
+}
+
 void nextDay(App& a) {
     auto& c = a.workshop.cycle;
     if (!a.workshop.enabled || c.phase != DayPhase::Evening) return;
@@ -389,6 +432,9 @@ void startWorkshop(App& a) {
     w.dockBoxes = w.shipped = 0;
     w.cycle = DayCycle{};
     w.story = StoryState{};
+    w.pendant = Pendant{};
+    w.keeperName.clear();
+    w.armName.clear();
     a.fsm = Behaviour();
     a.feed.enabled = false;
     a.physicalDrops = false;
@@ -402,6 +448,7 @@ void startWorkshop(App& a) {
     a.op.patrol = false;
     a.parts.assign(size_t(std::max(1, w.data.hopperToys)), Part{});
     auto& c = a.claw;
+    applyClawPlan(c, w.data.claw);
     c.enabled = true;
     c.target = {2.2f, c.carryHeight, 0};
     c.velocity = c.input = Vec3{};
@@ -426,6 +473,9 @@ void startWorkshop(App& a) {
 void setClawInput(App& a, const Vec3& move, int roll, bool gentle) {
     auto& c = a.claw;
     c.input = {clampf(move.x, -1, 1), clampf(move.y, -1, 1), clampf(move.z, -1, 1)};
+    // Touching the stick or the jaw turn takes over from a playing program (the keeper always has the last word).
+    if (a.workshop.pendant.playing && (c.input.length() > 0 || roll != 0))
+        pendantStop(a, "You took the controls. The program stopped");
     if (c.input.y != 0) c.autoLift = false;
     c.rollInput = roll < 0 ? -1 : roll > 0 ? 1 : 0;
     c.gentle = gentle;
@@ -449,7 +499,12 @@ void clawStep(App& a, float dt) {
         if (flat > 1) { in.x /= flat; in.z /= flat; }
         goal = in * ((c.gentle || c.autoLift) ? c.gentleSpeed : c.speed);
     }
-    const float accel = (c.gentle || c.autoLift) ? c.gentleAccel : c.accel;
+    float accel = (c.gentle || c.autoLift) ? c.gentleAccel : c.accel;
+    // A playing teach program (game/Pendant.h) steers instead of the stick.
+    const bool program = a.workshop.enabled && a.workshop.pendant.playing && working && !a.arm.halted;
+    float rollGoal = 0;
+    bool steerRoll = false;
+    if (program) { c.autoLift = false; pendantSteer(a, goal, accel, rollGoal, steerRoll); }
     Vec3 dv = goal - c.velocity;
     const float change = dv.length(), most = accel * dt;
     if (change > most) dv = dv * (most / change);
@@ -467,7 +522,12 @@ void clawStep(App& a, float dt) {
     bool resting = false;
     if (a.workshop.enabled) next = resolveClawMove(a, c.target, next, c.velocity, resting);
     // The tool flange turns continuously (like a real J6); keep the angle in [-180, 180).
-    if (!a.arm.halted && working) c.roll = std::fmod(c.roll + float(c.rollInput) * c.rollSpeed * dt + 540.f, 360.f) - 180.f;
+    if (!a.arm.halted && working) {
+        if (steerRoll) {
+            const float d = std::fmod(rollGoal - c.roll + 540.f, 360.f) - 180.f, turn = c.rollSpeed * dt;
+            c.roll = std::fmod(c.roll + clampf(d, -turn, turn) + 540.f, 360.f) - 180.f;
+        } else c.roll = std::fmod(c.roll + float(c.rollInput) * c.rollSpeed * dt + 540.f, 360.f) - 180.f;
+    }
     float sol[J_COUNT];
     if (solveIK(a.arm, next, -90, a.arm.elbowUp, sol) == IK_OK && tryApplyAngles(a, sol)) {
         c.travel += (next - c.target).length();
@@ -479,6 +539,7 @@ void clawStep(App& a, float dt) {
         p.yaw = jawYaw(a) + p.gripYaw;
         if (c.acceleration > p.gripLimit) releaseHeld(a, true);
     }
+    if (program) pendantAfterMove(a, dt);
 }
 
 GripResult previewGrip(const App& a, int& toy) {
@@ -626,7 +687,9 @@ void workshopStep(App& a, float dt) {
             a.showMessage(std::string(w.data.catalog.toy(k).name) + " is not on this order", 2.5f);
         }
     }
-    if (w.order.items() > 0 && w.order.packed() == w.order.items()) completeOrder(a);
+    // Only the shift packs orders: after the night's last box the bench's order stays full through the evening, and it
+    // was paid again every step (found by RoboCell.Core.Game.Save: 245 boxes in four seconds of evening).
+    if (c.phase == DayPhase::Shift && w.order.items() > 0 && w.order.packed() == w.order.items()) completeOrder(a);
     // Toys rest on what is under them: one whose support was taken away falls onto the next thing down.
     for (int i = 0; i < int(a.parts.size()); ++i) {
         Part& p = a.parts[i];

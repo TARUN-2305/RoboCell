@@ -65,6 +65,16 @@ uint64_t stateHash(const App& a) {
         d.add(uint32_t(w.post.letters.size())); d.add(w.post.arrived); d.add(w.post.loaded);
         for (const auto& l:w.post.letters) { d.add(int(l.kind)); d.add(l.ref); d.add(l.read); }
         d.add(w.dockBoxes); d.add(w.shipped);
+        // The teach pendant and the names (Gate 07).
+        const auto& t=w.pendant;
+        d.add(uint32_t(t.points.size()));
+        for (const auto& p:t.points) { d.add(p.at); d.add(p.roll); d.add(p.closed); }
+        d.add(t.playing); d.add(t.next); d.add(t.loops); d.add(t.passesLeft); d.add(t.speedPercent);
+        d.add(t.settle); d.add(t.stuck); d.add(t.runs);
+        for (const std::string* name:{&w.keeperName,&w.armName}) {
+            d.add(uint32_t(name->size()));
+            for (char ch:*name) d.add(ch);
+        }
         for (const auto& p:a.parts) { d.add(p.kind); d.add(p.yaw); d.add(p.gripLimit); d.add(p.packed); }
     }
     if (a.puzzle.level) {

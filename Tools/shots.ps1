@@ -61,6 +61,11 @@ $gameFlags=[ordered]@{
     Game_Village=@('-RitualAt=9','-SkyAt=21','-Walk=-3150,300,180,1,320')
     Game_Bridge=@('-RitualAt=9','-SkyAt=17.6','-Walk=3900,600,-10,3,320')
     Game_Fields=@('-RitualAt=9','-SkyAt=12','-Walk=-500,2550,100,6,320')
+    # Gate 07: the teach pendant on night 3 (a carry program taught and playing) and the names on the badge and the arm.
+    Game_Pendant=@('-PilotTo=3:Shift','-PilotTeach','-PilotThen=1500','-Names=Robin,Moth')
+    Game_Badge=@('-ShowNaming=1','-NameDraft=Robin')
+    Game_ArmName=@('-PilotTo=3:Shift','-Names=Robin,Moth','-ShowNaming=2')
+    Game_Receipt3=@('-PilotTo=3:Evening','-PilotTeach','-Names=Robin,Moth')
 }
 $marks=if ($Game) { $gameFlags.Keys } elseif ($Factory) { $factoryMarks } elseif ($Motion) { 'Motion_Profile','Guard_Station','Worker_Traffic','Conveyor_Feed','Grasp_Cone','Teach_Ghost','Program_Puzzle' } elseif ($Lab) { $labFlags.Keys } else { $cellCameras }
 if (!$Camera) { $Camera=@($marks) }

@@ -606,6 +606,7 @@ void ARoboCellArm::BuildWorkshop(const RoboCell::App& S) {
 }
 float RitualClock(const RoboCell::App& S) {
     if (!S.workshop.enabled || S.workshop.cycle.phase!=RoboCell::DayPhase::Morning) return -1;
+    if (S.workshop.resumedNight==S.workshop.cycle.day) return 1000;   // a loaded save: the ritual has been seen
     float Pinned=-1;
     return FParse::Value(FCommandLine::Get(),TEXT("RitualAt="),Pinned)?Pinned:S.workshop.cycle.phaseTime;
 }

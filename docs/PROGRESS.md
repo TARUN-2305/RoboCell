@@ -1,7 +1,7 @@
 # Progress
 
 ## Current phase
-Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). Nights 1–3 are playable, with the ritual, receipts, story notes and the dock, on DataAssets (committed 420c22a). Play-tests 3–5 are in and verified, not committed. Play-test 5 stages 1–3 are built: the keeper walks the factory, takes the controls at a real controls desk, the site has a door, grounds and a fence, a 20-minute day runs a night shift (20:00–04:00) with a cot, a sun, a moon and a hall clock, and each evening the lorry brings the night's orders as mail to a post terminal and takes the boxes a packing line has carried to the dock (docs/12 §23). The user play-tested stages 1–3 and approved them. Stage 4 is built: three arm lines in the hall wake one a night with M.'s notes, and the countryside past the fence (fields, a village with lit windows, a farm, a railway bridge, hills). Gate 07 still needs the teach pendant, save/load with migration, and the pacing simulation.
+Phase 7 in progress on phase/07-order-no-1 (*Order No. 1*, docs/12 v1.0 locked 2026-11-25). Last passed gate: gate-06 (main fast-forwarded to it). Nights 1–3 are playable, with the ritual, receipts, story notes and the dock, on DataAssets (committed 420c22a). Play-tests 3–5 are in and verified, not committed. Play-test 5 stages 1–3 are built: the keeper walks the factory, takes the controls at a real controls desk, the site has a door, grounds and a fence, a 20-minute day runs a night shift (20:00–04:00) with a cot, a sun, a moon and a hall clock, and each evening the lorry brings the night's orders as mail to a post terminal and takes the boxes a packing line has carried to the dock (docs/12 §23). The user play-tested stages 1–3 and approved them. Stage 4 is built: three arm lines in the hall wake one a night with M.'s notes, and the countryside past the fence (fields, a village with lit windows, a farm, a railway bridge, hills). Play-tests 3–5 are committed (d24af01). Save and load with migration are built: the game continues from its save and saves as you play. The teach pendant (night 3), the badge and arm names, the claw's feel in data and the 20-night pacing simulation are built (2026-12-09): every Gate 07 criterion has evidence. Not committed or tagged; the user has not played the pendant yet.
 
 ## Toolchain
 Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.22621.0 and NetFxSDK 4.8.1 installed. Git 2.54.0.windows.1, LFS 3.7.1. Intel UHD Graphics / 7.70 GiB visible RAM. Workspace path length 27. Scale 50 cm/unit.
@@ -15,9 +15,9 @@ Windows 11 build 26200, UE 5.8.4 at C:\Program Files\Epic Games\UE_5.8. VS Build
 Legacy compilation initially lacked GL/freeglut.h. Installed MSYS2 UCRT64 freeGLUT 3.8.0 and re-ran successfully. MinGW covers legacy tests and golden export. Win64 Unreal compilation requires the Microsoft toolchain.
 
 ## Next three steps
-1. A play-test of stage 4: the arm lines waking (night 1's first box, then nights 2 and 3) and the view past the fence by day and by night.
-2. Commit play-tests 3–5 once the user is happy with them.
-3. Gate 07's remaining items: the teach pendant (day 3), save/load with migration (naming the badge and the arm), the 20-day pacing simulation and the claw tunables in data.
+1. The user plays night 3's pendant and the naming cards; then commit and tag gate-07.
+2. Phase 8: nights 4-20 and their new things (the pacing simulation shows a 33-minute gap after night 4), sound, menus, settings.
+3. Phase 8 hardening: the packaged build, soak test and release notes.
 
 ## Phase 1 build attempt
 
@@ -260,3 +260,17 @@ The user's scroll-wheel step idea is parked in BACKLOG. Details are in reviews/G
   - Tests: the lines' waking in `RoboCell.Core.Game.Day`, the new notes in the playthrough, new `RoboCell.Sim.ArmLines`; the workshop check counts the arms and the awake line.
 - **Evidence:** `Tools/ci_local.ps1` exited 0: 35 tests, 34 succeeded and 1 succeeded with a warning (an engine HTTP connectivity ping timing out during `RoboCell.Core.Game.Playthrough`, unrelated), 0 failed (Saved/Automation/fcc2bd67-af92-4d32-a2e1-8844c747a729); `ROBOCELL_WORKSHOP_CHECK pass=1 ... arms=8 awake=1 line_lamps=2 ... night2=1 shipped=5`; `ROBOCELL_KEEPER_CHECK pass=1` (unchanged legs); `ROBOCELL_FACTORY_CHECK pass=1 instances=2405`; replay hash unchanged (e89705dab8b47f81), Chaos 3/3/3; validator 2565 props, 0 findings. Game_LineEast, Game_LineWest, Game_Stacker, Game_Country, Game_Village, Game_Bridge and Game_Fields taken and inspected (the first countryside shots showed a wall of trees; thinned into clumps and retaken).
 - **Not done:** Gate 07's teach pendant, save/load, pacing simulation and claw tunables in data. Stage 4 needs a play-test. Nothing is committed.
+
+## Phase 7: save and load · 2026-11-27
+- **The user:** stage 4 is "awesome"; save and load chosen next.
+- **Built:** `game/Save.h` (JSON saves by id, version 2, migration from version 1, catch-up of new story beats, refusal of bad saves); `ECellAction::LoadProgress`; autosave in `URoboCellSimSubsystem`; loading at start in `ARoboCellGameMode` (`-NewGame`, `-SaveSlot=`, `-NoSave`; scripted runs never touch the player's save); the presentation skips a loaded night's ritual, cards and notes and rebuilds the dock's belts.
+- **Fixed:** the evening paid the night's last order again every step (found by the save test); unity builds off for the `RoboCell` module.
+- **Evidence:** `Tools/ci_local.ps1` exited 0 with 36/36 tests (Saved/Automation/2919d59d-0689-46f6-831c-f6a8f7a50ebf), including `RoboCell.Core.Game.Save`; `ROBOCELL_WORKSHOP_CHECK pass=1 ... pads=1 save=1 reload=1 night2=1 shipped=5`; keeper, factory, replay (hash e89705dab8b47f81 unchanged) and Chaos checks pass; validator 0 findings. In a real game (`-SaveSlot=Probe`), a night 1 evening save loaded (`ROBOCELL_SAVE loaded ... night=1`) and was rewritten as the clock ran, with a `.bak`; a file of plain text was kept as `Probe.unreadable.json` and a new game started and saved.
+- **Not done:** the teach pendant, naming the arm and badge, the pacing simulation, the claw tunables in data. The save changes are not committed.
+
+## Phase 7: the teach pendant, names, claw data and pacing · 2026-12-09
+- **The user:** "continue with the game now, what was left to be completed, step by step".
+- **Built:** `game/Pendant.h` (record, undo, clear, play, stop, loops, speed; the keeper's input always wins; stuck detection); names (`cleanName`, `setName`); save version 3; `DA_Claw` (claw feel, pendant plan, suggested names); `ECellAction::Pendant` and `::Name`; the pendant panel and bench markers, the naming cards, names on the panel, receipt and letters; `note_pendant` (night 3) and `note_loops` (night 4); `RoboCell.Core.Game.Pendant` and `.Pacing`; docs/pacing.md.
+- **Fixed (found by the pacing simulation):** the hopper could not supply an order needing more of a toy than the last order freed; the pendant read a held toy as jaws open; the pilot's carry height, drop spot and tall-toy grip.
+- **Evidence:** Tools/ci_local.ps1 exited 0 (log Saved/Logs/ci_gate07_final.txt): 38/38 tests succeeded with no warnings in Saved/Automation/b8df29dd-1f89-4fe0-aee6-7dcf74ea06ab (new: RoboCell.Core.Game.Pendant, RoboCell.Core.Game.Pacing; RoboCell.Sim.GameData now covers DA_Claw). `ROBOCELL_WORKSHOP_CHECK pass=1 ... pads=1 names=1 save=1 reload=1 night2=1 shipped=5 collisions=0`; keeper, factory and Chaos checks pass; `ROBOCELL_REPLAY_CHECK pass=1 hash=e89705dab8b47f81` unchanged. Review shots Game_Pendant, Game_Badge, Game_ArmName and Game_Receipt3 inspected.
+- **Not done:** the user's play-test of the pendant and names; commit and gate-07 tag; non-ASCII names (Phase 8 text entry).

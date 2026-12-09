@@ -278,7 +278,7 @@ The loop:
 | Achievements (≥ 25) | A sticker book in the notebook, tied to real events |
 | Incident Director | Gentle happenings (jam, a ball rolls off, a power flicker, a worker wanders in) |
 | Replays and ghost | Kept, and now carrying the story (Program 001) |
-| Save/load, migration | Kept |
+| Save/load, migration | Kept. Built 2026-11-27 (`game/Save.h`): the game continues from its save and saves as you play; see GATE-07 "Save and load" |
 
 ## 19. How we test it
 | What | How |
@@ -379,7 +379,9 @@ whatever was packed.
   poles and wires along the road, a railway embankment the road passes under (the lorry comes and goes in the dark of
   its bridge), and hills all round with a far blue range behind them.
 
-**Next:** Gate 07's remaining items (the teach pendant, save/load, the pacing simulation, the claw tunables in data).
+**Built since (2026-12-09):** the teach pendant (night 3; loops and speed night 4), the badge and the arm's names, the
+claw's feel in `DA_Claw`, and the 20-night pacing simulation (docs/pacing.md); see GATE-07. Gate 07's criteria all have
+evidence; it waits on the user's play-test and a commit.
 
 ## Sources
 - Unharvest: https://store.steampowered.com/app/5138990/Unharvest/ · https://impress.games/press-kit/skorpiondev/unharvest

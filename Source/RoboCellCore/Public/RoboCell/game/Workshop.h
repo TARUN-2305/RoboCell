@@ -5,6 +5,7 @@
 #include <vector>
 #include "RoboCell/game/Toys.h"
 #include "RoboCell/game/Day.h"
+#include "RoboCell/game/Pendant.h"
 
 namespace RoboCell {
 struct App;
@@ -21,7 +22,8 @@ struct ClawState {
     float roll = 0;                 // tool-flange roll (deg) on top of the base yaw
     float acceleration = 0;         // last step's acceleration magnitude (transit-slip check)
     float travel = 0;               // total tool-tip travel (units); the evening electricity line
-    // Tunables (docs/12 §7): speeds in units/s, accelerations in units/s^2.
+    // Tunables (docs/12 §7): speeds in units/s, accelerations in units/s^2. Copied from GameData::claw (ClawPlan, a
+    // DataAsset since Gate 07) when the game is configured; these defaults equal it.
     float speed = 2.6f, gentleSpeed = 1.1f, accel = 14, gentleAccel = 4.5f, rollSpeed = 90;
     float minReach = .9f, maxReach = 3.55f, minHeight = .12f, maxHeight = 2.2f, carryHeight = 1.0f;
     float captureRadius = .3f;
@@ -74,6 +76,8 @@ struct GameData {
     float electricityShare = .2f;      // the bill never exceeds this share of the day's earnings
     int shops = 5;                     // toy shops that send orders
     ClockPlan clock;
+    ClawPlan claw;                     // the claw's feel (Gate 07: in data)
+    PendantPlan pendant;               // the teach pendant (night 3; loops and speed night 4)
     std::vector<DayPlan> days;         // sorted by day
     std::vector<StoryBeat> beats;      // in authoring order
 };
@@ -102,6 +106,11 @@ struct Workshop {
     GripResult lastGrip;
     SlipReason lastSlip = SlipReason::None;
     unsigned tagSerial = 0;
+    Pendant pendant;             // the teach pendant's program (game/Pendant.h)
+    std::string keeperName;      // the badge; empty until the keeper writes it (docs/12 §21)
+    std::string armName;         // the arm's name; empty until the keeper chooses one (night 3)
+    int resumes = 0;             // bumps when a save is loaded (game/Save.h), so the presentation looks afresh
+    int resumedNight = 0;        // the night it was loaded on: its morning ritual does not play again
 };
 
 ROBOCELLCORE_API void configureGame(App& a, const GameData& data);   // before startWorkshop
@@ -110,6 +119,8 @@ ROBOCELLCORE_API void skipRitual(App& a);                             // morning
 ROBOCELLCORE_API bool startShift(App& a);                             // the desk's Space: once the mail is read
 ROBOCELLCORE_API bool readLetter(App& a, int index);                  // the dock terminal: a letter becomes a task
 ROBOCELLCORE_API void nextDay(App& a);                                // evening -> the next morning (sleeping)
+ROBOCELLCORE_API void restartNight(App& a);   // a fresh waking for cycle.day: tonight's orders and post (game/Save.h)
+ROBOCELLCORE_API void resumeNight(App& a);    // after a load: a fresh hopper for the order on the bench, the claw at rest
 ROBOCELLCORE_API float clockHour(const Workshop& w);                  // the time of day, 0-24
 ROBOCELLCORE_API const DayPlan& dayPlan(const Workshop& w);
 ROBOCELLCORE_API bool toyAvailable(const Workshop& w, ToyKind k);

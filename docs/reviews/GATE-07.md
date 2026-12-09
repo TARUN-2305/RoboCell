@@ -44,6 +44,10 @@ Captured with `Tools/shots.ps1 -Game` (D3D11, 1280 × 720, factory map, `-OrderN
 | [Game_Village](GATE-07/Game_Village.png) | West past the fence at 21:00: the village's lit windows. | New. |
 | [Game_Bridge](GATE-07/Game_Bridge.png) | East through the gate at 17:36: the road under the railway bridge, the poles and wires, the town's blocks. | New. |
 | [Game_Fields](GATE-07/Game_Fields.png) | North at noon: trees, the barn and silo, hills. | New. |
+| [Game_Pendant](GATE-07/Game_Pendant.png) | Night 3, the teach pendant playing a carry the pilot taught (`-PilotTeach`): the panel reads "TEACH PENDANT  Moth / Playing  waypoint 3 of 3 / Enter Stop (or take the stick)"; on the bench "1 2" over the box (1 green: jaws closed, 2 amber: let go) joined to "3" over the hopper, faint plumb lines to the bench. The badge "Robin" in the title panel. | First take: waypoints 1 and 2 share a spot and "2" hid "1"; the labels floated high above the bench with nothing tying them down. |
+| [Game_Badge](GATE-07/Game_Badge.png) | Night 1 after the listing card: the badge card, "Robin" typed with a caret, "Esc  Keep "Keeper"", the help bar for typing. | First take: the question ran past the card's edge; now two lines. |
+| [Game_ArmName](GATE-07/Game_ArmName.png) | Night 3 at 19:00: "THE ARM'S NAME / M. called the arm Moth. / What will you call it?" with Moth offered; the empty pendant panel behind it ("No waypoints yet"). | Retaken with the two-line card. |
+| [Game_Receipt3](GATE-07/Game_Receipt3.png) | Night 3's receipt: 7 boxes, 21 of 21 stars, +42, arm power -4, coins 60, "Robin and Moth" by the title, the notebook page "On rhythm"; the pendant panel shows the 3-waypoint program kept for the next shift. | New. |
 | [Game_Top](GATE-07/Game_Top.png) | The overhead view mid-carry with nothing over the bench: the crane is parked. The claw panel fits "Holding  move it over the box". | Play-test 5: crane parked, ortho planes fixed, panel widened. |
 
 ## Evidence so far
@@ -246,15 +250,70 @@ The user chose a night shift and a receipt on time whatever was packed.
   check now also checks eight arms, one line awake after night 1 and its two lamps lit.
 - **Evidence:** `Tools/ci_local.ps1` exited 0: 35 tests, 34 succeeded and 1 succeeded with a warning (an engine HTTP connectivity ping timing out during `RoboCell.Core.Game.Playthrough`, unrelated), 0 failed (Saved/Automation/fcc2bd67-af92-4d32-a2e1-8844c747a729); `ROBOCELL_WORKSHOP_CHECK pass=1 ... arms=8 awake=1 line_lamps=2 ... night2=1 shipped=5`; `ROBOCELL_KEEPER_CHECK pass=1` (unchanged legs); `ROBOCELL_FACTORY_CHECK pass=1 instances=2405`; replay hash unchanged (e89705dab8b47f81), Chaos 3/3/3; validator 2565 props, 0 findings. Game_LineEast, Game_LineWest, Game_Stacker, Game_Country, Game_Village, Game_Bridge and Game_Fields taken and inspected (the first countryside shots showed a wall of trees; thinned into clumps and retaken).
 
+### Save and load (2026-11-27)
+- **Core (`game/Save.h`):** `saveGame` writes the keeper's progress as JSON: the career (night, coins, upgrades, the
+  tool, boxes made and shipped, M.'s notes by id) and the night as it stands (phase, clock, tonight's orders, the post,
+  the dock, the receipt so far, the dice). Toys are not saved: `loadGame` stocks a fresh hopper and the box on the bench
+  starts again empty. Beats and toys are saved by id; ones the game no longer has are skipped, and beats from nights
+  already lived that the save never saw (new content) fire quietly. Version 1 is the shape of a save from before the
+  lorry and the clock (commit 420c22a): it resumes at the next night's waking with its boxes shipped. A save that is
+  not JSON, not Order No. 1's, from a newer game or missing a field is refused and the game is left as it was.
+- **The game:** `ECellAction::LoadProgress` carries the save's text, so a replay loads the same save. A real game
+  (`-OrderNo1` without check, shot or pilot flags) loads `Saved/SaveGames/OrderNo1.json` at start and saves whenever
+  progress changes (a box, a letter, a new phase or night, half an hour on the clock) and when the world ends, through a
+  temporary file with the old save kept as `.bak`. `-NewGame` keeps the old save as `.previous.json`; an unreadable one
+  is kept as `.unreadable.json`. A loaded night does not replay its ritual or re-show its cards and notes; the dock
+  rebuilds its belts.
+- **Found on the way:** after the night's last box, the full order on the bench was paid again every step of the
+  evening (245 boxes in four seconds in the test). Only the shift packs orders now. And the game module's sources clash
+  when compiled as unity blobs (file-local `Cube`, `Turn`, `InY`...); adaptive unity had hidden it until the commit, so
+  unity builds are off for `RoboCell`.
+- **Evidence:** `Tools/ci_local.ps1` exited 0 with 36/36 tests (Saved/Automation/2919d59d-0689-46f6-831c-f6a8f7a50ebf), including `RoboCell.Core.Game.Save`; `ROBOCELL_WORKSHOP_CHECK pass=1 ... pads=1 save=1 reload=1 night2=1 shipped=5`; keeper, factory, replay (hash e89705dab8b47f81 unchanged) and Chaos checks pass; validator 0 findings. In a real game (`-SaveSlot=Probe`), a night 1 evening save loaded (`ROBOCELL_SAVE loaded ... night=1`) and was rewritten as the clock ran, with a `.bak`; a file of plain text was kept as `Probe.unreadable.json` and a new game started and saved.
+
+### The teach pendant, names, the claw in data and the pacing simulation (2026-12-09)
+- **The teach pendant (`game/Pendant.h`, docs/12 §8, §12):** from night 3 (M.'s note "The teach pendant is in the desk
+  drawer", world change `pendant`) the keeper marks waypoints at the desk: where the tool tip is, the jaws' turn and
+  whether they are closed (a held toy counts as closed even though the fingers stop more than half open). Enter plays
+  the program during the shift: the claw drives to each waypoint with its own limits and opens or closes the jaws where
+  they were recorded, so a program can carry a held toy to the box and let go. Any stick, jaw-turn or grip input, the
+  end of the shift, or a waypoint it cannot get closer to for 2.5 s stops it. From night 4 (M.'s `note_loops`) it loops
+  1-9 times at 25-100%; 25% moves with Shift's limits. Twelve waypoints at most. One `ECellAction::Pendant` carries
+  every pendant command, so replays and saves cover it; the HUD shows the program and numbers its waypoints on the bench.
+- **Names (docs/12 §21):** the badge after night 1's listing card and the arm when the pendant comes (M. called it
+  Moth), typed on a card (`InputKey`), 1-16 letters, digits, spaces and - ' . (`cleanName`); Esc keeps the suggestion.
+  The badge shows in the title panel, on the receipt with the arm's name, and in the shops' letters. Scripted runs never
+  ask. `ECellAction::Name`; the smoke check names them and the reloaded save brings them back (`names=1`).
+- **The save is version 3:** names and the pendant's program (loops, speed, waypoints). Version 2 still loads.
+- **The claw in data:** speeds, accelerations, jaw turn, reach, heights and the capture radius, and the pendant's
+  nights, size and settle time, are `DA_Claw` (UClawAsset) from `CLAW`, `PENDANT` and `NAMES` in Tools/game_data.py;
+  `RoboCell.Sim.GameData` checks them against Core and the ClawState defaults.
+- **The pacing simulation (`RoboCell.Core.Game.Pacing`, docs/12 §11, §19):** four scripted players live 20 nights
+  each: eager, careful (2 s of thought before every grip, release and letter), saver (never buys) and programmer
+  (careful, with the pendant). The test fails if a player does not reach night 20, owes coins, a bill passes its cap, a
+  night ends with boxes unpacked, the pendant comes on any night but 3, first coins take over a minute or the first
+  upgrade over four minutes at the careful pace, nights 1-4 go 25 minutes without something new, a saver cannot afford
+  every upgrade by night 20, or careful play drops a toy. Results in [docs/pacing.md](../pacing.md): every player packs
+  every box of all 20 nights with no drops; careful play takes 1:44 for 20 nights, the programmer 1:33 (362 program
+  runs). The longest wait for something new is 4:55 through night 4, then 32:41 between ducks (night 4) and bears
+  (night 10): nights 5-20's new things are Gate 08's content (docs/12 §20).
+- **Found by the simulation and fixed:** (1) the hopper refilled only the slots the last order emptied, so an order for
+  three ducks with two in the hopper could never be packed; toys the order has no use for are now swapped for needed
+  ones (Core, affects players). (2) The pendant read a held toy's jaws as open and never let go (fixed before it was
+  played). (3) The scripted pilot pushed a held toy against two stacked ducks all night, rocked between two corners
+  because a held duck's angle follows the arm, and could not reach a plush bear's grab height under the palm; it now
+  carries over the box's tallest stack, keeps its drop spot, and grips where a tall toy stops the claw, as a person would.
+- **Evidence:** Tools/ci_local.ps1 exited 0 (log Saved/Logs/ci_gate07_final.txt): 38/38 tests succeeded with no warnings in Saved/Automation/b8df29dd-1f89-4fe0-aee6-7dcf74ea06ab (new: RoboCell.Core.Game.Pendant, RoboCell.Core.Game.Pacing; RoboCell.Sim.GameData now covers DA_Claw). `ROBOCELL_WORKSHOP_CHECK pass=1 ... pads=1 names=1 save=1 reload=1 night2=1 shipped=5 collisions=0`; keeper, factory and Chaos checks pass; `ROBOCELL_REPLAY_CHECK pass=1 hash=e89705dab8b47f81` unchanged. Review shots Game_Pendant, Game_Badge, Game_ArmName and Game_Receipt3 inspected.
+
 ## Gate 07 status
 | Criterion | Status |
 |---|---|
 | The user has reviewed and accepted the grab prototype | Accepted in play-tests 1–2 (above) |
-| Days 1–3 are playable | Nights 1–3 play in the factory: ritual, shift, receipt, notes, pages, the dock. **The teach pendant (day 3, docs/12 §8, §12) is not built yet** |
-| Economy simulation within the pacing targets | First coin 15 s and pads 40 s (targets: 1 min, 4 min); V-jaws on night 2. **The 20-day headless pacing simulation is not built yet** |
+| Days 1–3 are playable | Nights 1–3 play in the factory: ritual, shift, receipt, notes, pages, the dock, the names, and the teach pendant on night 3 (`RoboCell.Core.Game.Pendant`, Game_Pendant) |
+| Economy simulation within the pacing targets | `RoboCell.Core.Game.Pacing`, 20 nights, four players ([docs/pacing.md](../pacing.md)): at a person's pace first coins 23 s into the shift (target 1 min), first upgrade 1:37 (4 min), the pendant on night 3 (night 3), something new at most 4:55 apart through night 4 (15-25 min); every box packed, no debt, bills within their cap. The second cell (night 8) and the ending (6-9 h) are Gate 08 content |
 | Grip and economy tests (≥ 40) | 142 assertions across 6 tests (Contact added in play-test 3), all passing |
-| Save round-trip and migration tests | **Not built yet** |
-| The smoke bot plays day 1 (grab, pack, buy, save, reload) | Grab, pack and buy pass, through to the receipt and night 2. **Save and reload are not built yet** |
-| All data lives in DataAssets | Toys, tools, economy, days and story beats are. **The claw's feel tunables (speeds, accelerations, reach) are still Core defaults** |
+| Save round-trip and migration tests | `RoboCell.Core.Game.Save`: round trips at eight moments of nights 1–2, a loaded night packs on to its receipt, two loads play alike, a version 1 save migrates, broken and newer saves are refused |
+| The smoke bot plays day 1 (grab, pack, buy, save, reload) | Passes: night 1 with rubber pads bought, saved to a file at the receipt, read back and loaded the game's way, then night 2 and its lorry played on the loaded game (`pads=1 save=1 reload=1`) |
+| All data lives in DataAssets | Toys, tools, economy, the claw and pendant (`DA_Claw`), days and story beats, all generated from Tools/game_data.py and checked by `RoboCell.Sim.GameData` |
 
-**The gate has not passed.** Next: the teach pendant, save/load with migration (with naming the badge and the arm), and the pacing simulation.
+**Every criterion has evidence.** The gate is not tagged: the work since d24af01 is not committed, and the user has not
+yet played the pendant and the naming cards.

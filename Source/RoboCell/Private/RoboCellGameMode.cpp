@@ -11,6 +11,9 @@
 #include "RoboCellSky.h"
 #include "RoboCellDock.h"
 #include "RoboCellLines.h"
+#include "RoboCell/game/Save.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Engine/Font.h"
 #include "CanvasItem.h"
@@ -136,10 +139,44 @@ void ARoboCellGameMode::StartPlay() {
         if (FParse::Param(FCommandLine::Get(),TEXT("OrderNo1"))) {
             Sim->Queue({ECellAction::Workshop});
             Sim->Advance(1);
+            ResumeOrderNo1(*Sim);
         }
     }
     GetWorld()->SpawnActor<ARoboCellArm>();
     Super::StartPlay();
+}
+// Checks, review shots and the scripted player: they never touch the player's save and never ask for names.
+static bool ScriptedOrderNo1Run() {
+    const FString Line(FCommandLine::Get());
+    return Line.Contains(TEXT("-RoboCell")) || Line.Contains(TEXT("-Pilot")) || Line.Contains(TEXT("-ClockTo")) ||
+        Line.Contains(TEXT("-SkyAt")) || Line.Contains(TEXT("-RitualAt")) || Line.Contains(TEXT("-LinesRun")) || GIsAutomationTesting;
+}
+// Gate 07: a real game continues from its save and saves as it goes. Review shots, the headless checks and the scripted
+// player never touch it (they would load the player's nights, or write over them); -SaveSlot=<name> saves to another
+// slot even then, -NoSave turns saving off and -NewGame starts again (the old save is kept as <slot>.previous.json).
+void ARoboCellGameMode::ResumeOrderNo1(URoboCellSimSubsystem& Sim) {
+    const TCHAR* Cmd=FCommandLine::Get();
+    FString Slot=TEXT("OrderNo1");
+    const bool Chosen=FParse::Value(Cmd,TEXT("SaveSlot="),Slot);
+    const bool Scripted=ScriptedOrderNo1Run();
+    if (FParse::Param(Cmd,TEXT("NoSave")) || (Scripted && !Chosen)) return;
+    const FString Path=URoboCellSimSubsystem::SaveFile(Slot);
+    IFileManager& Files=IFileManager::Get();
+    if (FParse::Param(Cmd,TEXT("NewGame"))) {
+        if (Files.FileExists(*Path)) Files.Move(*(FPaths::GetPath(Path)/Slot+TEXT(".previous.json")),*Path,true,true);
+    } else if (Files.FileExists(*Path)) {
+        FString Text;
+        const int Before=Sim.State().workshop.resumes;
+        if (FFileHelper::LoadFileToString(Text,*Path)) {
+            Sim.Queue({ECellAction::LoadProgress,0,{},Text});
+            Sim.Advance(1);
+        }
+        if (Sim.State().workshop.resumes==Before) {   // unreadable: keep it aside, start afresh
+            Files.Move(*(FPaths::GetPath(Path)/Slot+TEXT(".unreadable.json")),*Path,true,true);
+            UE_LOG(LogTemp,Warning,TEXT("The save %s could not be read; kept as %s.unreadable.json"),*Path,*Slot);
+        } else UE_LOG(LogTemp,Display,TEXT("ROBOCELL_SAVE loaded %s night=%d"),*Path,Sim.State().workshop.cycle.day);
+    }
+    Sim.EnableSaves(Path);
 }
 ARoboCellPlayerController::ARoboCellPlayerController() {
     bAutoManageActiveCameraTarget=false;
@@ -186,6 +223,11 @@ void ARoboCellPlayerController::SetupInputComponent() {
     Map(TEXT("Grip"),EKeys::G); Map(TEXT("Elbow"),EKeys::E);
     Map(TEXT("Grip"),EKeys::Gamepad_FaceButton_Bottom); Map(TEXT("Record"),EKeys::Gamepad_FaceButton_Left);
     Map(TEXT("Bounds"),EKeys::Gamepad_Special_Right);
+    // Order No. 1's teach pendant on a gamepad (night 3): d-pad up marks, right plays or stops, down undoes, left
+    // changes the speed; Y the loops.
+    Map(TEXT("PadUp"),EKeys::Gamepad_DPad_Up); Map(TEXT("PadDown"),EKeys::Gamepad_DPad_Down);
+    Map(TEXT("PadLeft"),EKeys::Gamepad_DPad_Left); Map(TEXT("PadRight"),EKeys::Gamepad_DPad_Right);
+    Map(TEXT("PadTop"),EKeys::Gamepad_FaceButton_Top);
     Map(TEXT("Camera"),EKeys::C); Map(TEXT("Reset"),EKeys::R);
     Map(TEXT("Previous"),EKeys::Up); Map(TEXT("Next"),EKeys::Down);
     Map(TEXT("Less"),EKeys::Left); Map(TEXT("More"),EKeys::Right);
@@ -220,6 +262,7 @@ void ARoboCellPlayerController::BeginPlay() {
     if (Mark==TEXT("Cell_Top") || FParse::Param(Cmd,TEXT("Top"))) CameraMode=1;
     if (Mark==TEXT("Gripper_Cam")) CameraMode=2;
     LabVisible=FParse::Param(Cmd,TEXT("Lab"));
+    bNamesAsked=!ScriptedOrderNo1Run();
     if (!Shot.IsEmpty()) {
         auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
         Sim->FrozenForCapture=true;
@@ -282,8 +325,9 @@ void ARoboCellPlayerController::BeginPlay() {
             Sim->Advance(1);
         }
         int PilotSteps=0;
+        RoboCell::Pilot ShotPilot;
+        ShotPilot.teach=FParse::Param(Cmd,TEXT("PilotTeach"));   // the teach pendant from night 3
         if (FParse::Value(Cmd,TEXT("Pilot="),PilotSteps) && Sim->State().claw.enabled) {
-            RoboCell::Pilot ShotPilot;
             for (int I=0;I<FMath::Clamp(PilotSteps,0,60*600);++I) {
                 QueuePilot(RoboCell::pilotStep(Sim->State(),ShotPilot));
                 Sim->Advance(1);
@@ -298,14 +342,33 @@ void ARoboCellPlayerController::BeginPlay() {
             PilotTo.Split(TEXT(":"),&DayText,&PhaseText);
             const int Day=FCString::Atoi(*DayText);
             const auto Phase=PhaseText==TEXT("Evening")?RoboCell::DayPhase::Evening:PhaseText==TEXT("Shift")?RoboCell::DayPhase::Shift:RoboCell::DayPhase::Morning;
-            RoboCell::Pilot ShotPilot;
             for (int I=0;I<60*60*30;++I) {
                 const auto& C=Sim->State().workshop.cycle;
                 if (C.day==Day && C.phase==Phase) break;
                 QueuePilot(RoboCell::pilotStep(Sim->State(),ShotPilot));
                 Sim->Advance(1);
             }
+            int Then=0;   // -PilotThen=<steps>: the same player on, e.g. teaching and playing a program on night 3
+            if (FParse::Value(Cmd,TEXT("PilotThen="),Then))
+                for (int I=0;I<FMath::Clamp(Then,0,60*600);++I) {
+                    QueuePilot(RoboCell::pilotStep(Sim->State(),ShotPilot));
+                    Sim->Advance(1);
+                }
+            Focus=CellPosition(Sim->State().pose.tip);
+            Focus.Z=FMath::Max(Focus.Z-25,12.);
         }
+        // -Names=<badge>,<arm>: the names a keeper chose; -ShowNaming=1|2 holds a naming card up (-NameDraft= typed).
+        FString Names;
+        if (FParse::Value(Cmd,TEXT("Names="),Names,false) && Sim->State().workshop.enabled) {
+            FString Badge,ArmName;
+            if (Names.Split(TEXT(","),&Badge,&ArmName)) {
+                Sim->Queue({ECellAction::Name,0,{},Badge});
+                Sim->Queue({ECellAction::Name,1,{},ArmName});
+                Sim->Advance(1);
+            }
+        }
+        FParse::Value(Cmd,TEXT("ShowNaming="),Naming);
+        FParse::Value(Cmd,TEXT("NameDraft="),NameDraft);
         // -ClockTo=<hour>: the night runs on with no inputs until this time (19.1: the lorry at the dock, the mail in).
         float ClockTo=-1;
         if (FParse::Value(Cmd,TEXT("ClockTo="),ClockTo) && Sim->State().workshop.enabled) {
@@ -414,6 +477,21 @@ bool ARoboCellPlayerController::ClawPress(FName K) {
     }
     else if (K=="Record") Sim->Queue({ECellAction::Tool});
     else if (K=="Bounds") ShopOpen=!ShopOpen;
+    // The teach pendant (night 3; loops and speed night 4): P marks a waypoint, Enter plays or stops, Backspace undoes
+    // (Shift+Backspace clears), [ and ] set the loops, - and = the speed. Core refuses what is not owned yet.
+    else if (K=="PickView" || K=="PadUp") PendantPress(RoboCell::PendantOp::Record);
+    else if (K=="Resume" || K=="PadRight")
+        PendantPress(Sim->State().workshop.pendant.playing?RoboCell::PendantOp::Stop:RoboCell::PendantOp::Play);
+    else if (K=="ClearFault" || K=="PadDown")
+        PendantPress(IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift)?RoboCell::PendantOp::Clear:RoboCell::PendantOp::Undo);
+    else if (K=="NearDown" || K=="NearUp" || K=="PadTop") {
+        const int Loops=Sim->State().workshop.pendant.loops;
+        PendantPress(RoboCell::PendantOp::Loops,K=="PadTop"?Loops%9+1:FMath::Clamp(Loops+(K=="NearUp"?1:-1),1,9));
+    }
+    else if (K=="MapOut" || K=="MapIn" || K=="PadLeft") {
+        const int Speed=Sim->State().workshop.pendant.speedPercent;
+        PendantPress(RoboCell::PendantOp::Speed,K=="PadLeft"?(Speed<=25?100:Speed-25):FMath::Clamp(Speed+(K=="MapIn"?25:-25),25,100));
+    }
     else if (ShopOpen && (K=="J1" || K=="J2")) Sim->Queue({ECellAction::Buy,K=="J1"?0:1});
     // Only the camera and the Lab overlay pass through. Every other Classic key is swallowed: the claw uses some of
     // them (WASD, Q/E, R/F), and the rest would move the operator, toggle the zone or inject faults (play-test 2:
@@ -422,13 +500,16 @@ bool ARoboCellPlayerController::ClawPress(FName K) {
     else if (K=="Camera" || K=="ZoomIn" || K=="ZoomOut" || K=="Lab") return false;
     return true;
 }
+void ARoboCellPlayerController::PendantPress(RoboCell::PendantOp Op,int Value) {
+    GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->Queue({ECellAction::Pendant,int(Op),{float(Value),0,0}});
+}
 // Claw stick: WASD (or the left stick) relative to the camera, Q/E or triggers lower/raise, R/F or shoulders turn
 // the jaws, Shift is gentle. Sent only when it changes, so the replay log stays small.
 void ARoboCellPlayerController::UpdateClaw() {
     auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
     if (!Sim->State().claw.enabled || !CellCamera || FParse::Param(FCommandLine::Get(),TEXT("RoboCellWorkshopCheck"))) return;
     // With the Lab or walk mode up, the claw holds still (zero stick) instead of keeping stale input.
-    const bool Active=!LabVisible && !Walking && !Strolling();
+    const bool Active=!LabVisible && !Walking && !Strolling() && Naming==0;
     auto Key=[&](FKey K) { return Active && IsInputKeyDown(K)?1.f:0.f; };
     auto Axis=[&](FKey K) { return Active?GetInputAnalogKeyState(K):0.f; };
     float Forward=Key(EKeys::W)-Key(EKeys::S)+Axis(EKeys::Gamepad_LeftY);
@@ -460,11 +541,23 @@ void ARoboCellPlayerController::QueuePilot(const RoboCell::PilotCommand& Cmd) {
     Sim->Queue({ECellAction::Claw,Cmd.roll+1+(Cmd.gentle?4:0),Cmd.move});
     if (Cmd.grip) Sim->Queue({ECellAction::ClawGrip});
     if (Cmd.read>=0) Sim->Queue({ECellAction::ReadMail,Cmd.read});
+    if (Cmd.pendant>=0) Sim->Queue({ECellAction::Pendant,Cmd.pendant,{float(Cmd.pendantValue),0,0}});
     if (Cmd.advance) Sim->Queue({ECellAction::NextPhase});
 }
 // New beats since the last look: cards wait to be read, notes raise a toast, a notebook page goes on the receipt.
 void ARoboCellPlayerController::ProcessStory() {
     const auto& W=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop;
+    if (W.resumes!=SeenResumes) {
+        // A loaded save: its notes are already on the board and its cards were read. Tonight's notebook page, if the
+        // receipt is up, still goes on it.
+        SeenResumes=W.resumes;
+        SeenBeats=int(W.story.fired.size());
+        UnreadCards.Reset();
+        LatestPage=-1;
+        for (int Index:W.story.fired)
+            if (W.data.beats[Index].kind==RoboCell::BeatKind::Page && W.data.beats[Index].day==W.cycle.day &&
+                W.cycle.phase==RoboCell::DayPhase::Evening) { LatestPage=Index; LatestPageDay=W.cycle.day; }
+    }
     for (;SeenBeats<int(W.story.fired.size());++SeenBeats) {
         const int Index=W.story.fired[SeenBeats];
         switch (W.data.beats[Index].kind) {
@@ -482,6 +575,57 @@ void ARoboCellPlayerController::ProcessStory() {
         case RoboCell::BeatKind::Page: LatestPage=Index; LatestPageDay=W.cycle.day; break;
         }
     }
+}
+// Names (docs/12 §21): the badge once the listing card is read on night 1, the arm once M.'s pendant note is up on
+// night 3. A save from before names (version 2) asks on loading. Never while another card or letter is open.
+void ARoboCellPlayerController::UpdateNaming() {
+    if (Naming || !bNamesAsked || !UnreadCards.IsEmpty() || ReadingBoard || ReadingMail || SleepTime>=0) return;
+    const auto& W=GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop;
+    if (!W.enabled) return;
+    if (W.keeperName.empty() && RoboCell::beatFired(W,"listing")) Naming=1;
+    else if (W.armName.empty() && RoboCell::storyWorld(W,"pendant")) Naming=2;
+    if (Naming) NameDraft.Reset();
+}
+bool ARoboCellPlayerController::InputKey(const FInputKeyEventArgs& Params) {
+    if (!Naming) return Super::InputKey(Params);
+    if (Params.Event==IE_Pressed || Params.Event==IE_Repeat) NameKey(Params.Key);
+    return true;   // a naming card takes every key while it is up
+}
+void ARoboCellPlayerController::NameKey(const FKey& Key) {
+    if (Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) { ConfirmName(false); return; }
+    if (Key==EKeys::Escape || Key==EKeys::Gamepad_FaceButton_Right) { ConfirmName(true); return; }
+    if (Key==EKeys::BackSpace) { NameDraft.LeftChopInline(1); return; }
+    TCHAR Ch=0;
+    const FString Name=Key.GetFName().ToString();
+    static const TCHAR* Digits[]={TEXT("Zero"),TEXT("One"),TEXT("Two"),TEXT("Three"),TEXT("Four"),TEXT("Five"),TEXT("Six"),TEXT("Seven"),TEXT("Eight"),TEXT("Nine")};
+    if (Name.Len()==1 && FChar::IsAlpha(Name[0])) {
+        // Words start with a capital; Shift capitalises any letter.
+        const bool Start=NameDraft.IsEmpty() || NameDraft.EndsWith(TEXT(" ")) || NameDraft.EndsWith(TEXT("-"));
+        const bool Shift=IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+        Ch=Start||Shift?FChar::ToUpper(Name[0]):FChar::ToLower(Name[0]);
+    }
+    for (int D=0;D<10 && !Ch;++D)
+        if (Name==Digits[D] || Name==FString(TEXT("NumPad"))+Digits[D]) Ch=TCHAR('0'+D);
+    if (Key==EKeys::SpaceBar && !NameDraft.IsEmpty() && !NameDraft.EndsWith(TEXT(" "))) Ch=' ';
+    if (Key==EKeys::Hyphen || Key==EKeys::Subtract) Ch='-';
+    if (Key==EKeys::Period || Key==EKeys::Decimal) Ch='.';
+    if (Key==EKeys::Apostrophe) Ch='\'';
+    if (Ch && NameDraft.Len()<16) NameDraft.AppendChar(Ch);
+}
+void ARoboCellPlayerController::ConfirmName(bool bKeepSuggestion) {
+    auto* Sim=GetWorld()->GetSubsystem<URoboCellSimSubsystem>();
+    const UOrderNo1Data* Data=Sim->GameData();
+    const bool bArm=Naming==2;
+    const FString Suggested=Data?Data->SuggestedName(bArm).ToString():FString(bArm?TEXT("Moth"):TEXT("Keeper"));
+    FString Chosen=bKeepSuggestion?FString():NameDraft.TrimStartAndEnd();
+    if (RoboCell::cleanName(TCHAR_TO_UTF8(*Chosen)).empty()) Chosen=Suggested;
+    Sim->Queue({ECellAction::Name,bArm?1:0,{},Chosen});
+    Toast=bArm?(Chosen==Suggested?FString::Printf(TEXT("%s it is. M. would be glad"),*Chosen):
+                                   FString::Printf(TEXT("The arm is %s now"),*Chosen)):
+               FString::Printf(TEXT("Your badge reads %s"),*Chosen);
+    ToastTime=4;
+    Naming=0;
+    NameDraft.Reset();
 }
 // Morning ritual camera (docs/12 §13.3): hold on the order board and Order No. 1, then glide to the player's view.
 bool ARoboCellPlayerController::RitualView(FVector& Eye,FRotator& Rotation) const {
@@ -554,6 +698,26 @@ bool ARoboCellPlayerController::StepWorkshopCheck() {
     ARoboCellLines* Lines=nullptr;
     for (TActorIterator<ARoboCellLines> It(GetWorld());It;++It) Lines=*It;
     const bool HallLines=!Factory || (Lines && Lines->ArmCount()==8 && Lines->AwakeCount()==1 && Lines->LitLamps()==2);
+    // Gate 07: the bot saves at the end of night 1 (pads bought), reads the file back the way the game does, loads it
+    // and plays on from it: night 2 and its lorry below run on the loaded game.
+    // Gate 07: the badge and the arm's name go into the save and come back with it.
+    Sim->Queue({ECellAction::Name,0,{},TEXT("  Robin  ")});
+    Sim->Queue({ECellAction::Name,1,{},TEXT("Moth")});
+    Sim->Advance(1);
+    const bool Named=W.keeperName=="Robin" && W.armName=="Moth";
+    const FString SavePath=URoboCellSimSubsystem::SaveFile(TEXT("SmokeCheck"));
+    const std::string SavedBefore=RoboCell::saveGame(S);
+    FString SavedText;
+    const bool Wrote=Sim->WriteSave(SavePath) && FFileHelper::LoadFileToString(SavedText,*SavePath);
+    RoboCell::App Copy=S;
+    const bool RoundTrip=Wrote && RoboCell::loadGame(Copy,TCHAR_TO_UTF8(*SavedText)) && RoboCell::saveGame(Copy)==SavedBefore;
+    const int CoinsBefore=W.coins, ResumesBefore=W.resumes;
+    const bool Pads=W.owned[int(RoboCell::Upgrade::RubberPads)];
+    Sim->Queue({ECellAction::LoadProgress,0,{},SavedText});
+    Sim->Advance(1);
+    const bool Reloaded=W.resumes==ResumesBefore+1 && W.coins==CoinsBefore && W.owned[int(RoboCell::Upgrade::RubberPads)]==Pads &&
+        W.cycle.phase==DayPhase::Evening && W.dockBoxes==AtDock && W.keeperName=="Robin" && W.armName=="Moth";
+    const bool Saved=RoundTrip && Reloaded && Pads && Named;
     // The receipt's Space starts night 2: a new morning with balls on the order.
     Sim->Queue({ECellAction::NextPhase});
     Sim->Advance(1);
@@ -564,13 +728,13 @@ bool ARoboCellPlayerController::StepWorkshopCheck() {
     // Night 2's lorry takes night 1's boxes.
     for (int I=0;I<60*60 && !Mail.loaded;++I) Sim->Advance(1);
     const bool Shipped=Mail.loaded && S.workshop.dockBoxes==0 && S.workshop.shipped==Orders;
-    const bool Pass=Data && NightOne && Board && World && Lorry && Belts && HallLines && NightTwo && Shipped && W.drops==0 && S.collisionCount==0;
-    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORKSHOP_CHECK pass=%d data=%d night1=%d orders=%d earned=%d power=%d coins=%d stars=%d grips=%d slips=%d drops=%d beats=%d notes=%d page=%d cards=%d toys=%d actors=%d matching=%d box=%d letter=%d ghost=%d lamp=%d letters=%d dock=%d cartons=%d lorry=%d arms=%d awake=%d line_lamps=%d line_ran=%d night2=%d shipped=%d collisions=%d steps=%lld"),
+    const bool Pass=Data && NightOne && Board && World && Lorry && Belts && HallLines && Saved && NightTwo && Shipped && W.drops==0 && S.collisionCount==0;
+    UE_LOG(LogTemp,Display,TEXT("ROBOCELL_WORKSHOP_CHECK pass=%d data=%d night1=%d orders=%d earned=%d power=%d coins=%d stars=%d grips=%d slips=%d drops=%d beats=%d notes=%d page=%d cards=%d toys=%d actors=%d matching=%d box=%d letter=%d ghost=%d lamp=%d letters=%d dock=%d cartons=%d lorry=%d arms=%d awake=%d line_lamps=%d line_ran=%d pads=%d names=%d save=%d reload=%d night2=%d shipped=%d collisions=%d steps=%lld"),
         Pass,Data,NightOne,Orders,R.earned,R.electricity,Coins,R.stars,W.grips,W.slips,W.drops,int(W.story.fired.size()),
         Arm?Arm->NoteCount():0,LatestPage>=0,UnreadCards.Num(),int(S.parts.size()),Actors,Matching,Arm && Arm->HasOrderBox(),
         Arm && Arm->HasLetter(),Arm?Arm->ProgramGhostPeak:0,Arm && Arm->LampLit(),Letters,AtDock,Dock?Dock->CartonCount():-1,Lorry,
         Lines?Lines->ArmCount():-1,Lines?Lines->AwakeCount():-1,Lines?Lines->LitLamps():-1,Lines?Lines->PeakRunning:-1,
-        NightTwo,S.workshop.shipped,S.collisionCount,Sim->Steps());
+        Pads,Named,RoundTrip,Reloaded,NightTwo,S.workshop.shipped,S.collisionCount,Sim->Steps());
     FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
     return true;
 }
@@ -1121,7 +1285,7 @@ void ARoboCellPlayerController::PlayerTick(float Dt) {
     }
     UpdateClaw();
     UpdateSleep(Dt);
-    if (GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop.enabled) ProcessStory();
+    if (GetWorld()->GetSubsystem<URoboCellSimSubsystem>()->State().workshop.enabled) { ProcessStory(); UpdateNaming(); }
     ToastTime=FMath::Max(0.f,ToastTime-Dt);
     UpdateView();
     ++Warmup;
@@ -1698,6 +1862,10 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
     Box(Panel,20,18,318,72);
     Box(Amber,20,18,4,72);
     Write(TEXT("ORDER No. 1"),Ink,36,25,17,true);
+    if (!W.keeperName.empty()) {   // the badge
+        const FString Badge=UTF8_TO_TCHAR(W.keeperName.c_str());
+        Write(Badge,Dim,326-Measure(Badge,12).X,28,12);
+    }
     const ClockPlan& Clock=W.data.clock;
     Write(FString::Printf(TEXT("%s    %s    /    Coins  %d"),*Title(Cycle.day),*ARoboCellSky::ClockText(ARoboCellSky::ShownHour(W)),W.coins),Ink,36,58,12.5f);
     // Order ticket: today's task. Before the shift the night's orders are in the post (play-test 5, stage 3): until
@@ -1780,6 +1948,66 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
                     FString::Printf(TEXT("%d  %s   %d coins"),U+1,UTF8_TO_TCHAR(W.data.upgrades[U].name.c_str()),W.data.upgrades[U].cost),
                     W.owned[U]||(upgradeAvailable(W,Upgrade(U)) && W.coins>=W.data.upgrades[U].cost)?Ink:Dim,X+12,160+28*U,12);
         }
+        // The teach pendant (night 3): the program, and its keys.
+        if (pendantOwned(S)) {
+            const Pendant& P=W.pendant;
+            const bool Loops=pendantLoopsOwned(S);
+            const float PY=PC->ShopOpen?140+28*int(Upgrade::Count)+10:130;
+            const int N=int(P.points.size());
+            Box(Panel,X,PY,272,Loops?106:84);
+            Box(Amber,X,PY,272,3);
+            Write(TEXT("TEACH PENDANT"),Amber,X+12,PY+10,12.5f,true);
+            const FString Arm=W.armName.empty()?FString(TEXT("the arm")):FString(UTF8_TO_TCHAR(W.armName.c_str()));
+            Write(Arm,Dim,X+260-Measure(Arm,12).X,PY+11,12);
+            FString Line=P.playing?FString::Printf(TEXT("Playing   waypoint %d of %d"),P.next+1,N):
+                N==0?FString(TEXT("No waypoints yet")):FString::Printf(TEXT("%d waypoint%s"),N,N==1?TEXT(""):TEXT("s"));
+            if (P.playing && P.loops>1) Line+=FString::Printf(TEXT("   pass %d of %d"),P.loops-P.passesLeft+1,P.loops);
+            else if (!P.playing && Loops) Line+=FString::Printf(TEXT("    x%d    %d%%"),P.loops,P.speedPercent);
+            Write(Line,P.playing?Green:Ink,X+12,PY+34,12.5f);
+            Write(P.playing?TEXT("Enter  Stop     (or take the stick)"):TEXT("P  Mark     Enter  Play     Bksp  Undo"),Dim,X+12,PY+58,12);
+            if (Loops) Write(TEXT("[ ]  Loops          - =  Speed"),Dim,X+12,PY+80,12);
+        }
+    }
+    // The program's waypoints on the bench: numbered, joined in order, green where the jaws are closed.
+    if (Cycle.phase==DayPhase::Shift && !Walk && PC->CameraMode!=2 && pendantOwned(S) && !W.pendant.points.empty()) {
+        const Pendant& P=W.pendant;
+        FVector2D Previous(0,0);
+        bool HasPrevious=false;
+        for (int I=0;I<int(P.points.size());++I) {
+            const FVector At=Project(CellPosition(P.points[I].at));
+            if (At.Z<=0) { HasPrevious=false; continue; }
+            const FVector2D Here(At.X,At.Y);
+            if (HasPrevious) DrawLine(Previous.X,Previous.Y,Here.X,Here.Y,FLinearColor(.98f,.62f,.16f,.5f),1.5f*Ui);
+            Previous=Here;
+            HasPrevious=true;
+        }
+        // Waypoints in the same place (over the box: closed, then open) share one label, "1 2". A faint plumb line ties
+        // each label to the bench under it, since a carry is taught well above the toys.
+        TArray<bool> Shown;
+        Shown.Init(false,int(P.points.size()));
+        for (int I=0;I<int(P.points.size());++I) {
+            if (Shown[I]) continue;
+            const FVector At=Project(CellPosition(P.points[I].at));
+            if (At.Z<=0) continue;
+            const FVector Floor=Project(CellPosition(RoboCell::Vec3(P.points[I].at.x,0,P.points[I].at.z)));
+            if (Floor.Z>0) DrawLine(At.X,At.Y,Floor.X,Floor.Y,FLinearColor(.98f,.62f,.16f,.25f),1.f*Ui);
+            TArray<int> Group;
+            for (int J=I;J<int(P.points.size());++J)
+                if (!Shown[J] && (P.points[J].at-P.points[I].at).length()<.02f) { Group.Add(J); Shown[J]=true; }
+            bool Next=false;
+            float Width=0;
+            for (int J:Group) { Next|=P.playing && J==P.next; Width+=Measure(FString::FromInt(J+1),11.5f,true).X+6; }
+            Width-=6;
+            const float H=Measure(TEXT("8"),11.5f,true).Y, SX=At.X/Ui, SY=At.Y/Ui;
+            Box(Next?FLinearColor(.98f,.62f,.16f,.9f):FLinearColor(.016f,.031f,.036f,.75f),SX-Width*.5f-6,SY-H*.5f-3,Width+12,H+6);
+            float LX=SX-Width*.5f;
+            for (int J:Group) {
+                const FString Number=FString::FromInt(J+1);
+                const bool Target=P.playing && J==P.next;
+                Write(Number,Target?FLinearColor(FColor(28,30,44)):P.points[J].closed?Green:Amber,LX,SY-H*.5f-1,11.5f,true);
+                LX+=Measure(Number,11.5f,true).X+6;
+            }
+        }
     }
     // Message line (grip results, slip reasons, payouts).
     if (S.messageTime>0) {
@@ -1827,7 +2055,25 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
         const FVector2D M=Measure(Name,30,true);
         Write(Name,Ink,WX*.5f-M.X*.5f,HY*.72f,30,true);
     }
-    if (Card) {
+    if (PC->Naming) {
+        // The badge, or the arm's name (docs/12 §21): type, Enter; Esc keeps the suggestion.
+        const bool bArm=PC->Naming==2;
+        const FString Suggested=Data?Data->SuggestedName(bArm).ToString():FString(bArm?TEXT("Moth"):TEXT("Keeper"));
+        const float CW=520, CH=262, CX=WX*.5f-CW*.5f, CY=HY*.5f-CH*.5f-30;
+        Box(Paper,CX,CY,CW,CH);
+        Box(Amber,CX,CY,CW,4);
+        Write(bArm?TEXT("THE ARM'S NAME"):TEXT("YOUR BADGE"),Print,CX+28,CY+22,19,true);
+        Write(bArm?FString::Printf(TEXT("M. called the arm %s."),*Suggested):FString(TEXT("Meridian Works left a badge and a pen.")),
+            Print,CX+28,CY+62,13.5f);
+        Write(bArm?TEXT("What will you call it?"):TEXT("What name goes on it?"),Print,CX+28,CY+86,13.5f);
+        Box(FLinearColor(1,1,1,.9f),CX+28,CY+118,CW-56,44);
+        Box(FLinearColor(FColor(150,96,40)),CX+28,CY+160,CW-56,2);
+        const bool Caret=FMath::Fmod(GetWorld()->GetRealTimeSeconds(),1.f)<.6f;
+        if (PC->NameDraft.IsEmpty()) Write(Suggested+(Caret?TEXT("|"):TEXT("")),Faint,CX+40,CY+126,20);
+        else Write(PC->NameDraft+(Caret?TEXT("|"):TEXT("")),Print,CX+40,CY+126,20,true);
+        Write(TEXT("Letters, numbers, spaces, - ' .   Up to 16."),Faint,CX+28,CY+174,11.5f);
+        Write(FString::Printf(TEXT("Enter  Done        Esc  Keep \"%s\""),*Suggested),Faint,CX+28,CY+CH-36,11.5f);
+    } else if (Card) {
         const UStoryBeatAsset* Beat=Data?Data->Beat(PC->UnreadCards[0]):nullptr;
         TArray<FString> Body;
         (Beat?Beat->Body.ToString():FString(UTF8_TO_TCHAR(W.data.beats[PC->UnreadCards[0]].id.c_str()))).ParseIntoArray(Body,TEXT("\n"));
@@ -1863,7 +2109,8 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
             Body.Add(TEXT("Please pack for us:"));
             for (int K=0;K<TOY_KINDS;++K)
                 if (O.need[K]) Body.Add(FString::Printf(TEXT("      %d  x  %s"),O.need[K],UTF8_TO_TCHAR(W.data.catalog.toys[K].name.c_str())));
-            Sign=TEXT("Thank you, night keeper");
+            Sign=W.keeperName.empty()?FString(TEXT("Thank you, night keeper")):
+                FString::Printf(TEXT("Thank you, %s"),UTF8_TO_TCHAR(W.keeperName.c_str()));
             Done=FString::Printf(TEXT("On tonight's list: box %d of %d"),L.ref+1,int(W.tonight.size()));
         }
         const float CW=520, CH=168+26*Body.Num(), CX=WX*.5f-CW*.5f, CY=HY*.5f-CH*.5f-30;
@@ -1900,6 +2147,11 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
         Box(Paper,RX,RY,RW,RH);
         Box(Amber,RX,RY,RW,4);
         Write(FString::Printf(TEXT("%s   RECEIPT"),*Title(Cycle.day).ToUpper()),Print,RX+24,RY+18,16,true);
+        if (!W.keeperName.empty()) {
+            const FString Who=W.armName.empty()?FString(UTF8_TO_TCHAR(W.keeperName.c_str())):
+                FString::Printf(TEXT("%s and %s"),UTF8_TO_TCHAR(W.keeperName.c_str()),UTF8_TO_TCHAR(W.armName.c_str()));
+            Write(Who,Faint,RX+RW-24-Measure(Who,12).X,RY+21,12);
+        }
         auto Row=[&](float RowY,const TCHAR* Label,const FString& Value) {
             Write(Label,Print,RX+24,RowY,13);
             Write(Value,Print,RX+RW-24-Measure(Value,13).X,RowY,13);
@@ -1935,7 +2187,8 @@ void ARoboCellHUD::DrawWorkshop(const RoboCell::App& S,ARoboCellPlayerController
     const float Bottom=HY-60;
     Box(Panel,20,Bottom,WX-40,42);
     const FString Away=PC->Keeper?TEXT("     Tab  Step away"):TEXT("");
-    const FString Help=Card?FString(TEXT("Space  Close the card")):
+    const FString Help=PC->Naming?FString(TEXT("Type a name     Backspace  Delete     Enter  Done     Esc  Keep the suggestion")):
+        Card?FString(TEXT("Space  Close the card")):
         PC->ReadingBoard?FString(TEXT("A / D  Turn the notes     E  Done")):
         PC->ReadingMail?FString(TEXT("A / D  Turn the letters     E  Done")):
         Walk?FString(TEXT("WASD  Walk     Shift  Run     Space  Jump     Mouse  Look     Wheel  Camera     E  Use")):

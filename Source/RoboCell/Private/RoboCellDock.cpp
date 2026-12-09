@@ -133,7 +133,7 @@ void ARoboCellDock::StartSwap() {
 
 void ARoboCellDock::UpdateBelts(const RoboCell::App& S,float Dt,float M) {
     const auto& W=S.workshop;
-    if (SeenOrders<0 || W.ordersDone<SeenOrders) Rebuild(S);
+    if (SeenOrders<0 || W.ordersDone<SeenOrders || W.resumes!=SeenResumes) { SeenResumes=W.resumes; Rebuild(S); }
     const FVector Spot=Box?Box->GetActorLocation():FVector(100,-80,0);
     for (;SeenOrders<W.ordersDone;++SeenOrders) {
         Cartons.Add({NewBox(true,Spot),float(Spot.X)});

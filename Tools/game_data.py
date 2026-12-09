@@ -43,6 +43,18 @@ ECONOMY = dict(
     lorry_hour=19, lorry_wait_minutes=20,
 )
 
+# The claw's feel (docs/12 §7; Gate 07 moved it out of Core): speeds in units/s (1 unit = 50 cm), accelerations in
+# units/s^2, the jaw turn in degrees/s, reach and heights in units from the arm's base. "gentle" is Shift.
+CLAW = dict(speed=2.6, gentle_speed=1.1, accel=14, gentle_accel=4.5, roll_speed=90,
+            min_reach=.9, max_reach=3.55, min_height=.12, max_height=2.2, carry_height=1.0, capture_radius=.3)
+
+# The teach pendant (docs/12 §8, §12): in the desk drawer from night 3 (note_pendant says so), loops and speed from
+# night 4 (note_loops). settle_seconds is the pause at a waypoint where the jaws open or close.
+PENDANT = dict(from_day=3, loops_from_day=4, max_points=12, settle_seconds=.4)
+
+# Names the keeper may keep or change (docs/12 §21): the badge on night 1, the arm on night 3. M. called the arm Moth.
+NAMES = dict(keeper="Keeper", arm="Moth")
+
 DAYS = [
     dict(day=1, act=1, orders=5, ritual_seconds=9, title="Night 1"),
     dict(day=2, act=1, orders=6, ritual_seconds=9, title="Night 2"),
@@ -73,10 +85,15 @@ BEATS = [
          body="A ball touches a flat jaw at one point a side.\nCut the jaw into a V and it touches at two.\nMore contact, less roll.\nThat is the whole trick, and half of robotics."),
     dict(id="note_truck", day=3, when="DayStart", kind="Note",
          body="The driver has kept this road\nfor twenty years.\nWave. They always wave back.", signature="M."),
+    # The teach pendant (docs/12 §8): the world change puts it on the desk; reading the note asks the arm's name.
+    dict(id="note_pendant", day=3, when="DayStart", kind="Note", world="pendant",
+         body="The teach pendant is in the desk drawer.\nShow the arm a move once\nand it will do it again.\nI called the arm Moth.\nIt always worked under the lamp.", signature="M."),
     dict(id="note_stacker", day=3, when="OrderPacked", count=1, kind="Note", world="line_south",
          body="The stacker in the south bay\nwas the last thing I fixed.\nIt is slow. So was I.", signature="M."),
     dict(id="page_rhythm", day=3, when="DayEnd", kind="Page", title="On rhythm",
          body="The driver keeps the same route every night,\nthe same turns at the same pace.\nA good program is the same:\nthe same moves in the same order,\nuntil it can run without you."),
+    dict(id="note_loops", day=4, when="DayStart", kind="Note",
+         body="The pendant can count now.\nTell it how many times,\nand how fast.\nA wobbly toy likes it slow.", signature="M."),
 ]
 
 
@@ -101,6 +118,22 @@ def check():
     since = lambda h: (h - e["wake_hour"]) % 24
     if not (0 < since(e["lorry_hour"]) < since(e["shift_start_hour"]) and 0 < e["lorry_wait_minutes"] <= 120):
         problems.append("the lorry must come after waking and before the shift, and wait 1-120 minutes")
+    c = CLAW
+    if not (0 < c["gentle_speed"] < c["speed"] and 0 < c["gentle_accel"] < c["accel"] and c["roll_speed"] > 0):
+        problems.append("CLAW: gentle speed and acceleration must be positive and below the full ones")
+    if not (0 < c["min_reach"] < c["max_reach"] <= 4 and 0 < c["min_height"] < c["carry_height"] < c["max_height"] <= 3
+            and 0 < c["capture_radius"] <= 1):
+        problems.append("CLAW: reach, heights or capture radius out of order")
+    p = PENDANT
+    if not (1 <= p["from_day"] <= p["loops_from_day"] and 2 <= p["max_points"] <= 32 and 0 < p["settle_seconds"] <= 2):
+        problems.append("PENDANT: from_day <= loops_from_day, 2-32 points, settle 0-2 s")
+    pendant_notes = [b for b in BEATS if b.get("world") == "pendant"]
+    if len(pendant_notes) != 1 or pendant_notes[0]["day"] != p["from_day"]:
+        problems.append("one note with world 'pendant' must come on PENDANT from_day")
+    for key in ("keeper", "arm"):
+        name = NAMES[key]
+        if not (1 <= len(name) <= 16 and all(ch.isascii() and (ch.isalnum() or ch in " -'.") for ch in name)):
+            problems.append(f"NAMES[{key}] must be 1-16 letters, digits, spaces or - ' .")
     days = [d["day"] for d in DAYS]
     if days != sorted(set(days)) or days[0] != 1:
         problems.append("DAYS must start at day 1, sorted, each day once")

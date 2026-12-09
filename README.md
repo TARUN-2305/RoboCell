@@ -27,12 +27,18 @@ You start on foot in the hall. Walk to the controls desk at the corner of the ce
 
 **The hall wakes up.** Three lines of arms stand dark in the hall: blocks east of the cell, balls in the west, a stacker in the south bay. Each wakes with a note from M. (the first on night 1's first box) and works through the shift with you. Outside the fence there are fields, a village with lit windows, a farm, a railway bridge and hills.
 
+**Saving.** The game saves as you play (each box, each letter read, each new night, and every half hour on the clock) and when you quit, to `Saved/SaveGames/OrderNo1.json`; starting it again carries on where you were. The box on the bench starts again empty. `./Tools/play.ps1 -Game -NewGame` starts over and keeps the old save as `OrderNo1.previous.json`. A save the game cannot read is kept aside as `OrderNo1.unreadable.json` and a new game starts.
+
 Each night:
 1. **The morning ritual.** The lamp clicks on, the camera passes the order board (the child's letter and M.'s notes), then the old arm plays the start of Program 001. Press Space to skip it.
 2. **The shift.** Pack the night's boxes; the ticket says which box of the night you are on.
 3. **The evening receipt.** It shows boxes, stars, earnings and the arm's power bill, and some nights a page from the founder's notebook. Open the workbench (B) if you like, then press Space to start the next night.
 
-Toys, the box and the claw are solid: lower the open jaws off-centre and a finger rests on top of the toy, so lift, line up and lower again. Balls arrive on night 2, along with V-jaws on the workbench. On night 3 the dock opens and the truck comes in the evening. Nothing earns while the game is closed, and nothing can be lost. Night progress is not saved yet: closing the game starts again at night 1.
+Toys, the box and the claw are solid: lower the open jaws off-centre and a finger rests on top of the toy, so lift, line up and lower again. Balls arrive on night 2, along with V-jaws on the workbench. Rubber ducks come from night 4 and plush bears from night 10. Nothing earns while the game is closed, and nothing can be lost.
+
+**Names.** On night 1, after the job listing, you write your name on your badge; on night 3 you name the arm (M. called it Moth). Type and press Enter, or Esc to keep the suggestion. Your name appears on the panel, the receipt and the shops' letters.
+
+**The teach pendant.** On night 3 M. leaves the teach pendant in the desk drawer. At the desk, **P** marks a waypoint where the claw is now: its position, the turn of the jaws, and whether they are closed. **Enter** plays the program during the shift: the claw goes from waypoint to waypoint and opens or closes its jaws where you recorded it. The waypoints show as numbers on the bench (green where the jaws are closed). A useful first program: grab a toy yourself, then mark a point high over the box (jaws closed), mark the same point after letting go (jaws open), and one back over the hopper; from then on, grab a toy and press Enter to have the arm carry it. Touch the stick or press Space and you have the controls back. From night 4, **[** and **]** set how many times it runs and **-** and **=** its speed; at 25% it moves as gently as Shift, which wobbly toys need. On a gamepad: d-pad up marks, right plays or stops, down undoes, left changes the speed, Y the loops.
 
 | Key (at the desk) | Action |
 |---|---|
@@ -48,6 +54,10 @@ Toys, the box and the claw are solid: lower the open jaws off-centre and a finge
 | Home | Back to the home view |
 | C | Camera: orbit, overhead, wrist |
 | Tab / Esc | Step away from the desk |
+| P (d-pad up) | Teach pendant, from night 3: mark a waypoint |
+| Enter (d-pad right) | Play the program, or stop it |
+| Backspace (d-pad down) | Remove the last waypoint (Shift+Backspace: all of them) |
+| [ / ] (Y) and - / = (d-pad left) | Loops and speed, from night 4 |
 
 While you hold a toy, a plumb line and an outline show where it would land; the box rim lights green, and the panel says "Over the box", when a drop now lands in the box. The ring under the claw shows the grip you would get: green is secure, amber is wobbly, red slips. The top-right panel says why (centre, angle, tool). Pack the box to match the order ticket. Watch the board by the cell.
 

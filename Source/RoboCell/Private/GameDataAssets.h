@@ -72,6 +72,30 @@ public:
     UPROPERTY(EditAnywhere) float LorryWaitMinutes=20;
 };
 
+// The claw's feel and the teach pendant (Core ClawPlan, PendantPlan; Gate 07), and the names offered to the keeper.
+UCLASS(BlueprintType)
+class UClawAsset : public UDataAsset {
+    GENERATED_BODY()
+public:
+    UPROPERTY(EditAnywhere) float Speed=2.6f;            // units/s (1 = 50 cm)
+    UPROPERTY(EditAnywhere) float GentleSpeed=1.1f;      // with Shift
+    UPROPERTY(EditAnywhere) float Accel=14;              // units/s^2
+    UPROPERTY(EditAnywhere) float GentleAccel=4.5f;
+    UPROPERTY(EditAnywhere) float RollSpeed=90;          // deg/s
+    UPROPERTY(EditAnywhere) float MinReach=.9f;
+    UPROPERTY(EditAnywhere) float MaxReach=3.55f;
+    UPROPERTY(EditAnywhere) float MinHeight=.12f;
+    UPROPERTY(EditAnywhere) float MaxHeight=2.2f;
+    UPROPERTY(EditAnywhere) float CarryHeight=1.0f;
+    UPROPERTY(EditAnywhere) float CaptureRadius=.3f;
+    UPROPERTY(EditAnywhere) int32 PendantFromDay=3;
+    UPROPERTY(EditAnywhere) int32 PendantLoopsFromDay=4;
+    UPROPERTY(EditAnywhere) int32 PendantMaxPoints=12;
+    UPROPERTY(EditAnywhere) float PendantSettleSeconds=.4f;
+    UPROPERTY(EditAnywhere) FText SuggestedKeeperName;   // offered on the badge card (night 1)
+    UPROPERTY(EditAnywhere) FText SuggestedArmName;      // offered when the pendant comes (night 3)
+};
+
 UCLASS(BlueprintType)
 class UDayDefinition : public UDataAsset {
     GENERATED_BODY()
@@ -111,6 +135,7 @@ public:
     UPROPERTY(EditAnywhere) TArray<TObjectPtr<UToyDefinition>> Toys;     // in ToyKind order
     UPROPERTY(EditAnywhere) TArray<TObjectPtr<UToolDefinition>> Tools;   // in ToolKind order
     UPROPERTY(EditAnywhere) TObjectPtr<UEconomyAsset> Economy;
+    UPROPERTY(EditAnywhere) TObjectPtr<UClawAsset> Claw;
     UPROPERTY(EditAnywhere) TArray<TObjectPtr<UDayDefinition>> Days;
     UPROPERTY(EditAnywhere) TArray<TObjectPtr<UStoryBeatAsset>> Beats;   // in story order (Core beat indices)
     UPROPERTY(EditAnywhere) FString SourceHash;                          // SHA-256 of Tools/game_data.py
@@ -121,5 +146,6 @@ public:
     // Presentation text (falls back to the Core English names when a row is missing).
     FText DayTitle(int Day) const;
     FText ShopName(int Shop) const;
+    FText SuggestedName(bool bArm) const;
     const UStoryBeatAsset* Beat(int Index) const { return Beats.IsValidIndex(Index)?Beats[Index].Get():nullptr; }
 };

@@ -71,6 +71,23 @@ bool UOrderNo1Data::Build(RoboCell::GameData& Out,FString& Error) const {
     // The lorry brings the night's orders, so it comes after waking and before the shift.
     if (!Hour(K.lorry) || K.sinceWake(K.lorry)<=0 || K.sinceWake(K.lorry)>=K.sinceWake(K.shiftStart) || K.lorryWait<=0 || K.lorryWait>120)
         return Fail(Error,TEXT("the lorry must come between waking and the shift"));
+    const UClawAsset* C=Claw;
+    if (!C) return Fail(Error,TEXT("no claw asset"));
+    if (!(C->GentleSpeed>0 && C->GentleSpeed<C->Speed && C->GentleAccel>0 && C->GentleAccel<C->Accel && C->RollSpeed>0 &&
+          C->MinReach>0 && C->MinReach<C->MaxReach && C->MaxReach<=4 && C->MinHeight>0 && C->MinHeight<C->CarryHeight &&
+          C->CarryHeight<C->MaxHeight && C->MaxHeight<=3 && C->CaptureRadius>0 && C->CaptureRadius<=1))
+        return Fail(Error,TEXT("claw value out of range"));
+    if (!(C->PendantFromDay>=1 && C->PendantLoopsFromDay>=C->PendantFromDay && C->PendantMaxPoints>=2 &&
+          C->PendantMaxPoints<=32 && C->PendantSettleSeconds>0 && C->PendantSettleSeconds<=2))
+        return Fail(Error,TEXT("pendant value out of range"));
+    for (const FText* Name:{&C->SuggestedKeeperName,&C->SuggestedArmName})
+        if (RoboCell::cleanName(Utf8(*Name)).empty()) return Fail(Error,TEXT("a suggested name is not a valid name"));
+    RoboCell::ClawPlan& Feel=D.claw;
+    Feel.speed=C->Speed; Feel.gentleSpeed=C->GentleSpeed; Feel.accel=C->Accel; Feel.gentleAccel=C->GentleAccel; Feel.rollSpeed=C->RollSpeed;
+    Feel.minReach=C->MinReach; Feel.maxReach=C->MaxReach; Feel.minHeight=C->MinHeight; Feel.maxHeight=C->MaxHeight;
+    Feel.carryHeight=C->CarryHeight; Feel.captureRadius=C->CaptureRadius;
+    D.pendant.fromDay=C->PendantFromDay; D.pendant.loopsFromDay=C->PendantLoopsFromDay;
+    D.pendant.maxPoints=C->PendantMaxPoints; D.pendant.settleSeconds=C->PendantSettleSeconds;
     D.days.clear();
     for (const UDayDefinition* Day:Days) {
         if (!Day || Day->Day<1 || Day->Orders<1 || Day->RitualSeconds<0 || Day->Act<1) return Fail(Error,TEXT("a day row is missing or out of range"));
@@ -99,6 +116,11 @@ bool UOrderNo1Data::Build(RoboCell::GameData& Out,FString& Error) const {
 FText UOrderNo1Data::DayTitle(int Day) const {
     for (const UDayDefinition* Row:Days) if (Row && Row->Day==Day && !Row->Title.IsEmpty()) return Row->Title;
     return FText::Format(NSLOCTEXT("OrderNo1","NightNumber","Night {0}"),FText::AsNumber(Day));
+}
+
+FText UOrderNo1Data::SuggestedName(bool bArm) const {
+    if (Claw) { const FText& Name=bArm?Claw->SuggestedArmName:Claw->SuggestedKeeperName; if (!Name.IsEmpty()) return Name; }
+    return bArm?NSLOCTEXT("OrderNo1","ArmName","Moth"):NSLOCTEXT("OrderNo1","KeeperName","Keeper");
 }
 
 FText UOrderNo1Data::ShopName(int Shop) const {

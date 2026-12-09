@@ -58,6 +58,23 @@ bool FRoboCellGameData::RunTest(const FString&) {
     Same(TEXT("Sunset"),Built.clock.sunset,Core.clock.sunset);
     Same(TEXT("Lorry"),Built.clock.lorry,Core.clock.lorry);
     Same(TEXT("Lorry wait"),Built.clock.lorryWait,Core.clock.lorryWait);
+    const ClawPlan &PA=Built.claw, &PB=Core.claw;
+    Same(TEXT("Claw speed"),PA.speed,PB.speed); Same(TEXT("Gentle speed"),PA.gentleSpeed,PB.gentleSpeed);
+    Same(TEXT("Claw acceleration"),PA.accel,PB.accel); Same(TEXT("Gentle acceleration"),PA.gentleAccel,PB.gentleAccel);
+    Same(TEXT("Jaw turn rate"),PA.rollSpeed,PB.rollSpeed); Same(TEXT("Minimum reach"),PA.minReach,PB.minReach);
+    Same(TEXT("Maximum reach"),PA.maxReach,PB.maxReach); Same(TEXT("Minimum height"),PA.minHeight,PB.minHeight);
+    Same(TEXT("Maximum height"),PA.maxHeight,PB.maxHeight); Same(TEXT("Carry height"),PA.carryHeight,PB.carryHeight);
+    Same(TEXT("Capture radius"),PA.captureRadius,PB.captureRadius);
+    Same(TEXT("Pendant night"),Built.pendant.fromDay,Core.pendant.fromDay);
+    Same(TEXT("Pendant loops night"),Built.pendant.loopsFromDay,Core.pendant.loopsFromDay);
+    Same(TEXT("Pendant waypoints"),Built.pendant.maxPoints,Core.pendant.maxPoints);
+    Same(TEXT("Pendant settle"),Built.pendant.settleSeconds,Core.pendant.settleSeconds);
+    // The ClawState defaults Core starts from are the same numbers.
+    const ClawState Defaults;
+    Same(TEXT("ClawState speed default"),Defaults.speed,PB.speed); Same(TEXT("ClawState gentle default"),Defaults.gentleSpeed,PB.gentleSpeed);
+    Same(TEXT("ClawState accel default"),Defaults.accel,PB.accel); Same(TEXT("ClawState carry default"),Defaults.carryHeight,PB.carryHeight);
+    TestEqual(TEXT("The suggested keeper name is Keeper"),Data->SuggestedName(false).ToString(),FString(TEXT("Keeper")));
+    TestEqual(TEXT("The suggested arm name is Moth"),Data->SuggestedName(true).ToString(),FString(TEXT("Moth")));
     if (TestEqual(TEXT("Day rows match defaultGameData()"),int(Built.days.size()),int(Core.days.size())))
         for (size_t I=0;I<Core.days.size();++I) {
             const FString Day=FString::Printf(TEXT("Day %d"),Core.days[I].day);
@@ -88,6 +105,9 @@ bool FRoboCellGameData::RunTest(const FString&) {
     Broken=DuplicateObject<UOrderNo1Data>(Data,GetTransientPackage());
     Broken->Economy=nullptr;
     TestFalse(TEXT("A missing economy is refused"),Broken->Build(Unused,Error));
+    Broken=DuplicateObject<UOrderNo1Data>(Data,GetTransientPackage());
+    Broken->Claw=nullptr;
+    TestFalse(TEXT("A missing claw asset is refused"),Broken->Build(Unused,Error));
     return !HasAnyErrors();
 }
 #endif

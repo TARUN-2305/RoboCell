@@ -5,7 +5,10 @@
 #include "RoboCell/game/Pilot.h"
 #include "RoboCellSimSubsystem.generated.h"
 
-enum class ECellAction { Workshop, Claw, ClawGrip, Tool, Buy, NextPhase, ReadMail, Preset, Puzzle, TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan };
+enum class ECellAction { Workshop, Claw, ClawGrip, Tool, Buy, NextPhase, ReadMail, Preset, Puzzle, TeachSelect, TeachReplace, TeachDelete, TeachLoops, TeachSpeed, TeachStep, TeachPreview, TeachRename, Telemetry, TelemetryExport, Mode, Auto, ConfiguredLimits, Profile, Speed, PoseWarnings, AutoElbow, Swept, Self, Registry, PhysicalDrops, Energy, InjectFault, ClearFault, Conveyor, Scan, Traffic, TwoTier, Interlocks, Emergency, ReleaseStop, Acknowledge, Resume, Door, LogEvents, Bypass, Select, Step, Grip, Elbow, Target, Reset, OperatorMove, Patrol, Zone, Record, Playback, Clear, Save, Load, Bounds, Axes, ManualHitDemo, Line, Clip, MapZoom, MapPan,
+    LoadProgress,     // Order No. 1: replace the workshop with the save in Text (game/Save.h)
+    Pendant,          // the teach pendant: Value is a RoboCell::PendantOp, Target.x its loop count or speed percent
+    Name };           // a name the keeper chose: Value 0 the badge, 1 the arm; the name in Text
 struct FCellCommand {
     ECellAction Action;
     int Value = 0;
@@ -19,6 +22,7 @@ class URoboCellSimSubsystem : public UTickableWorldSubsystem {
 public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void Deinitialize() override;
     virtual TStatId GetStatId() const override;
     const RoboCell::App& State() const { return WorldState; }
     void Queue(FCellCommand Cmd) { Commands.Add(Cmd); }
@@ -35,6 +39,12 @@ public:
     FString LastTelemetryFile;
     // Order No. 1 text and tables (DA_OrderNo1); null when the asset is missing and Core defaults are in use.
     const class UOrderNo1Data* GameData() const { return OrderNo1Data; }
+    // Order No. 1 saves (Gate 07). Once enabled, progress is written to Path whenever it changes (a box packed, a letter
+    // read, a new night, half an hour on the clock) and when the world ends.
+    void EnableSaves(const FString& Path);
+    bool WriteSave(const FString& Path) const;   // the game as it stands, through a temporary file, the old one kept as .bak
+    static FString SaveFile(const FString& Slot);   // Saved/SaveGames/<Slot>.json
+    const FString& SavePath() const { return SaveTo; }
 private:
     UPROPERTY() TObjectPtr<class UOrderNo1Data> OrderNo1Data;
     UPROPERTY(Config) int CorrectPartPoints=100;
@@ -56,6 +66,9 @@ private:
     UPROPERTY(Config) TArray<int32> PuzzleOneRoute;
     UPROPERTY(Config) TArray<int32> PuzzleTwoRoute;
     RoboCell::App WorldState;
+    FString SaveTo;
+    FString SavedSignature;
+    void AutoSave();
     void ConfigureState();
     bool ApplyPuzzle(const FCellCommand& Cmd);
     TArray<FCellCommand> Commands;
